@@ -1,0 +1,37 @@
+# SOC Forge data model
+
+All tables use UUID primary keys and UTC timestamps. Enable RLS on every application table; use explicit policies for reads and mutations. Keep answer material in a server-only schema/table inaccessible to learner roles.
+
+## Identity and authorization
+
+- `profiles`: `id` references `auth.users`, unique public `username`, `display_name`, `avatar_path`, `role` (`learner`, `instructor`, `admin`), suspension and timestamps. Users may update safe profile fields only; role changes are administrative.
+- `admin_audit_log`: actor, action, entity type/id, minimal metadata and timestamp. Only admins may read; inserts are server-controlled.
+
+## Course content
+
+- `learning_paths`: slug, title, description, published state, display order.
+- `modules`: path, slug, title, summary, display order, published state.
+- `lessons`: module, slug, title, markdown body, duration, display order, published state.
+- `labs`: module, slug, title, scenario/briefing, objectives, dataset storage path, difficulty, estimated minutes, tags, ATT&CK identifiers, points, solution, published state.
+- `lab_questions`: lab, prompt, answer type, answer hash and salt, points, ordering. Canonical answer material is not exposed via learner policies or APIs.
+- `lab_hints`: lab, ordering, point cost and hint text.
+- `lesson_quizzes`: lesson, ordered question/options and server-only correct-answer material.
+
+## Learner activity
+
+- `lesson_progress`: user, lesson, completion and last-seen timestamps; unique `(user_id, lesson_id)`.
+- `lab_attempts`: user, lab, question, submitted-answer digest, correctness and timestamp. Do not retain raw submissions.
+- `lab_solves`: unique `(user_id, lab_id)`, points awarded and solve timestamp; supports first-blood derivation.
+- `unlocked_hints`: unique `(user_id, hint_id)`, points spent and unlock timestamp.
+- `bookmarks`, `lesson_notes`: user-owned lesson references and notes.
+- `badges`, `user_badges`: catalog and unique user awards.
+- `user_streaks`: user, activity date and derived streak fields.
+- `certificates`: user, path, unique verification token, issued timestamp and storage path.
+
+## Important constraints
+
+Foreign keys cascade only for user-owned disposable activity where appropriate. Published content is readable to authenticated learners; drafts and all answer-key material are instructor/admin-only. Users can read and write only their own progress, attempts, notes, bookmarks, hint unlocks and certificates. Public leaderboard views expose only public usernames and aggregate points, not email or private profile fields. Attempt limits are enforced server-side and backed by indexed attempt timestamps; RLS is not a rate limiter.
+
+## Indexes and uniqueness
+
+Unique slugs are scoped to their parent path/module. Add indexes to all foreign keys used in policies, `(user_id, created_at)` attempt lookups, published ordering columns, and certificate verification tokens. Enforce unique progress, solves, hints, badges and streak-day rows with database constraints, not only application checks.
