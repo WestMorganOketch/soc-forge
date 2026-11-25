@@ -12,8 +12,9 @@ All tables use UUID primary keys and UTC timestamps. Enable RLS on every applica
 - `learning_paths`: slug, title, description, published state, display order.
 - `modules`: path, slug, title, summary, display order, published state.
 - `lessons`: module, slug, title, markdown body, duration, display order, published state.
-- `labs`: module, slug, title, scenario/briefing, objectives, dataset storage path, difficulty, estimated minutes, tags, ATT&CK identifiers, points, solution, published state.
-- `lab_questions`: lab, prompt, answer type, answer hash and salt, points, ordering. Canonical answer material is not exposed via learner policies or APIs.
+- `labs`: module, slug, title, scenario/briefing, objectives, dataset storage path, difficulty, estimated minutes, tags, ATT&CK identifiers, points and published state.
+- `lab_solutions`: separate solution markdown, visible only after that learner solves the lab or to authorized staff.
+- `lab_questions`: lab, prompt, answer type, points and ordering. Answer hashes/salts and encrypted regex/range rules live in the inaccessible `private.answer_keys` schema.
 - `lab_hints`: lab, ordering, point cost and hint text.
 - `lesson_quizzes`: lesson, ordered question/options and server-only correct-answer material.
 
@@ -30,7 +31,7 @@ All tables use UUID primary keys and UTC timestamps. Enable RLS on every applica
 
 ## Important constraints
 
-Foreign keys cascade only for user-owned disposable activity where appropriate. Published content is readable to authenticated learners; drafts and all answer-key material are instructor/admin-only. Users can read and write only their own progress, attempts, notes, bookmarks, hint unlocks and certificates. Public leaderboard views expose only public usernames and aggregate points, not email or private profile fields. Attempt limits are enforced server-side and backed by indexed attempt timestamps; RLS is not a rate limiter.
+Foreign keys cascade only for user-owned disposable activity where appropriate. Published content is readable to authenticated learners; drafts and all answer-key material are instructor/admin-only. Learners can read their own progress, attempts, notes, bookmarks, hint unlocks and certificates; privileged server functions record attempts, solves, hint unlocks and awards. Public certificate verification reveals only the path title, public username and issue time. Public leaderboard views expose only public usernames and aggregate points, not email or private profile fields. Attempt limits are enforced server-side and backed by indexed attempt timestamps; RLS is not a rate limiter. Only service-role functions may store or verify answer material, and they persist hashes or encrypted rules rather than plaintext.
 
 ## Indexes and uniqueness
 
