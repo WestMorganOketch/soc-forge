@@ -27,7 +27,7 @@ export default async function LearningPathPage({
 
   const { data: modules, error: modulesError } = await supabase
     .from("modules")
-    .select("id, title, summary, display_order")
+    .select("id, slug, title, summary, display_order")
     .eq("path_id", path.id)
     .eq("published", true)
     .order("display_order");
@@ -37,7 +37,7 @@ export default async function LearningPathPage({
   const [{ data: lessons, error: lessonsError }, { data: progress, error: progressError }] =
     moduleIds.length > 0
       ? await Promise.all([
-          supabase.from("lessons").select("id, module_id, title, estimated_minutes, display_order")
+          supabase.from("lessons").select("id, slug, module_id, title, estimated_minutes, display_order")
             .in("module_id", moduleIds).eq("published", true).order("display_order"),
           supabase.from("lesson_progress").select("lesson_id, completed_at")
             .eq("user_id", user.id).not("completed_at", "is", null),
@@ -51,6 +51,7 @@ export default async function LearningPathPage({
   const completionPercent = lessons?.length
     ? Math.round((completedCount / lessons.length) * 100)
     : 0;
+  const basePath = `/paths/${path.slug}`;
 
   return (
     <main className="mx-auto min-h-screen max-w-5xl px-5 py-8 sm:px-8">
@@ -82,7 +83,12 @@ export default async function LearningPathPage({
                       {completed.has(lesson.id)
                         ? <CheckCircle2 className="shrink-0 text-forge-mint" size={18} aria-label="Completed" />
                         : <Circle className="shrink-0 text-forge-muted" size={18} aria-label="Not completed" />}
-                      <span className="text-sm">{lesson.title}</span>
+                      <Link
+                        href={`${basePath}/modules/${module.slug}/lessons/${lesson.slug}`}
+                        className="text-sm hover:text-forge-mint"
+                      >
+                        {lesson.title}
+                      </Link>
                       <span className="inline-flex items-center gap-1 text-xs text-forge-muted"><Clock3 size={13} aria-hidden="true" />{lesson.estimated_minutes} min</span>
                     </div>
                     {!completed.has(lesson.id) && (
