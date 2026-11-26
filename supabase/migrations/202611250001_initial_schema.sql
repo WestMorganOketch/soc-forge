@@ -74,7 +74,8 @@ create table public.lab_questions (
   prompt text not null,
   answer_type public.answer_type not null,
   points integer not null default 10 check (points >= 0),
-  display_order integer not null default 0
+  display_order integer not null default 0,
+  unique (lab_id, display_order)
 );
 
 create table private.answer_keys (
@@ -198,13 +199,252 @@ $$;
 revoke all on function public.verify_lab_answer(uuid, text, text) from public, anon, authenticated;
 grant execute on function public.verify_lab_answer(uuid, text, text) to service_role;
 
+create or replace function public.derive_dynamic_flag(
+  user_id uuid,
+  lab_id uuid,
+  flag_secret text
+)
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select 'SW{' || encode(
+    extensions.hmac(
+      convert_to(user_id::text || ':' || lab_id::text, 'UTF8'),
+      convert_to(flag_secret, 'UTF8'),
+      'sha256'
+    ),
+    'hex'
+  ) || '}';
+$$;
+revoke all on function public.derive_dynamic_flag(uuid, uuid, text) from public, anon, authenticated;
+grant execute on function public.derive_dynamic_flag(uuid, uuid, text) to service_role;
+
+create or replace function public.submit_lab_answer(
+  p_user_id uuid,
+  p_lab_id uuid,
+  p_question_id uuid,
+  p_submitted_answer text,
+  p_encryption_key text,
+  p_digest_key text
+)
+returns table (
+  answer_correct boolean,
+  lab_solved boolean,
+  points_awarded integer,
+  first_blood boolean,
+  attempts_remaining integer
+)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  lab_points integer;
+  recent_attempts integer;
+  solved_now boolean := false;
+  first_blood_now boolean := false;
+  correct_answer boolean;
+begin
+  if coalesce(auth.role(), '') <> 'service_role'
+    or p_user_id is null or p_lab_id is null or p_question_id is null
+    or p_submitted_answer is null or length(p_submitted_answer) > 500
+    or length(p_encryption_key) < 32 or length(p_digest_key) < 32 then
+    raise exception using errcode = '42501', message = 'Not authorized or invalid answer';
+  end if;
+
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(p_user_id::text || ':' || p_lab_id::text, 0)
+  );
+
+  if not exists (
+    select 1 from public.profiles profile
+    where profile.id = p_user_id and profile.suspended_at is null
+  ) then
+    raise exception using errcode = '42501', message = 'Account unavailable';
+  end if;
+
+  select l.points into strict lab_points
+  from public.labs l
+  join public.modules m on m.id = l.module_id
+  join public.learning_paths p on p.id = m.path_id
+  join public.lab_questions q on q.lab_id = l.id
+  where l.id = p_lab_id and q.id = p_question_id
+    and l.published and m.published and p.published;
+
+  select count(*)::integer into recent_attempts
+  from public.lab_attempts a
+  where a.user_id = p_user_id and a.lab_id = p_lab_id
+    and a.created_at > now() - interval '1 minute';
+  if recent_attempts >= 8 then
+    raise exception using errcode = 'P0001', message = 'RATE_LIMITED';
+  end if;
+
+  correct_answer := public.verify_lab_answer(
+    p_question_id, p_submitted_answer, p_encryption_key
+  );
+
+  insert into public.lab_attempts (
+    user_id, lab_id, question_id, answer_digest, correct
+  )
+  values (
+    p_user_id,
+    p_lab_id,
+    p_question_id,
+    extensions.hmac(
+      convert_to(p_submitted_answer, 'UTF8'),
+      convert_to(p_digest_key, 'UTF8'),
+      'sha256'
+    ),
+    correct_answer
+  );
+
+  if correct_answer and not exists (
+    select 1
+    from public.lab_questions q
+    where q.lab_id = p_lab_id
+      and not exists (
+        select 1 from public.lab_attempts a
+        where a.user_id = p_user_id and a.question_id = q.id and a.correct
+      )
+  ) then
+    insert into public.lab_solves (user_id, lab_id, points_awarded)
+    values (p_user_id, p_lab_id, lab_points)
+    on conflict (user_id, lab_id) do nothing
+    returning true into solved_now;
+
+    if solved_now then
+      update public.labs l
+      set first_blood_at = now()
+      where l.id = p_lab_id and l.first_blood_at is null
+      returning true into first_blood_now;
+    end if;
+  end if;
+
+  return query select
+    correct_answer,
+    exists (
+      select 1 from public.lab_solves s
+      where s.user_id = p_user_id and s.lab_id = p_lab_id
+    ),
+    case when solved_now then lab_points else 0 end,
+    first_blood_now,
+    greatest(0, 7 - recent_attempts);
+end;
+$$;
+revoke all on function public.submit_lab_answer(uuid, uuid, uuid, text, text, text)
+  from public, anon, authenticated;
+grant execute on function public.submit_lab_answer(uuid, uuid, uuid, text, text, text)
+  to service_role;
+
 create table public.lab_hints (
   id uuid primary key default gen_random_uuid(),
   lab_id uuid not null references public.labs(id) on delete cascade,
-  hint_text text not null,
   point_cost integer not null default 0 check (point_cost >= 0),
-  display_order integer not null default 0
+  display_order integer not null default 0,
+  unique (lab_id, display_order)
 );
+
+create table private.lab_hint_content (
+  hint_id uuid primary key references public.lab_hints(id) on delete cascade,
+  hint_text text not null
+);
+alter table private.lab_hint_content enable row level security;
+
+create or replace function public.unlock_lab_hint(
+  p_user_id uuid,
+  p_hint_id uuid
+)
+returns table (hint_text text, points_remaining integer)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  selected_hint public.lab_hints%rowtype;
+  selected_hint_text text;
+  points_earned integer;
+  points_spent integer;
+begin
+  if coalesce(auth.role(), '') <> 'service_role' or p_user_id is null or p_hint_id is null then
+    raise exception using errcode = '42501', message = 'Not authorized';
+  end if;
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(p_user_id::text || ':hint', 0)
+  );
+
+  if not exists (
+    select 1 from public.profiles profile
+    where profile.id = p_user_id and profile.suspended_at is null
+  ) then
+    raise exception using errcode = '42501', message = 'Account unavailable';
+  end if;
+
+  select h.* into strict selected_hint
+  from public.lab_hints h
+  join public.labs l on l.id = h.lab_id
+  join public.modules m on m.id = l.module_id
+  join public.learning_paths p on p.id = m.path_id
+  where h.id = p_hint_id and l.published and m.published and p.published;
+  select c.hint_text into strict selected_hint_text
+  from private.lab_hint_content c where c.hint_id = p_hint_id;
+
+  if exists (
+    select 1 from public.unlocked_hints u
+    where u.user_id = p_user_id and u.hint_id = p_hint_id
+  ) then
+    return query
+      select selected_hint_text,
+        greatest(0,
+          coalesce((select sum(s.points_awarded)::integer from public.lab_solves s where s.user_id = p_user_id), 0)
+          - coalesce((select sum(u.points_spent)::integer from public.unlocked_hints u where u.user_id = p_user_id), 0)
+        );
+    return;
+  end if;
+
+  select coalesce(sum(s.points_awarded)::integer, 0) into points_earned
+  from public.lab_solves s where s.user_id = p_user_id;
+  select coalesce(sum(u.points_spent)::integer, 0) into points_spent
+  from public.unlocked_hints u where u.user_id = p_user_id;
+
+  if points_earned - points_spent < selected_hint.point_cost then
+    raise exception using errcode = 'P0001', message = 'INSUFFICIENT_POINTS';
+  end if;
+
+  insert into public.unlocked_hints (user_id, hint_id, points_spent)
+  values (p_user_id, p_hint_id, selected_hint.point_cost);
+
+  return query select selected_hint_text,
+    points_earned - points_spent - selected_hint.point_cost;
+end;
+$$;
+revoke all on function public.unlock_lab_hint(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.unlock_lab_hint(uuid, uuid) to service_role;
+
+create or replace function public.store_lab_hint(
+  p_hint_id uuid,
+  p_hint_text text
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if coalesce(auth.role(), '') <> 'service_role'
+    or p_hint_id is null or p_hint_text is null
+    or length(p_hint_text) < 1 or length(p_hint_text) > 1000 then
+    raise exception using errcode = '42501', message = 'Not authorized or invalid hint';
+  end if;
+  insert into private.lab_hint_content (hint_id, hint_text)
+  values (p_hint_id, p_hint_text)
+  on conflict (hint_id) do update set hint_text = excluded.hint_text;
+end;
+$$;
+revoke all on function public.store_lab_hint(uuid, text) from public, anon, authenticated;
+grant execute on function public.store_lab_hint(uuid, text) to service_role;
 
 create table public.lab_solutions (
   lab_id uuid primary key references public.labs(id) on delete cascade,
@@ -337,6 +577,27 @@ $$;
 create trigger profiles_guard_security_fields before update on public.profiles
 for each row execute function public.guard_profile_security_fields();
 
+create or replace function public.get_my_profile()
+returns table (
+  id uuid,
+  username text,
+  display_name text,
+  role public.member_role,
+  suspended_at timestamptz,
+  avatar_path text
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select p.id, p.username, p.display_name, p.role, p.suspended_at, p.avatar_path
+  from public.profiles p
+  where p.id = (select auth.uid());
+$$;
+revoke all on function public.get_my_profile() from public, anon;
+grant execute on function public.get_my_profile() to authenticated;
+
 create or replace function public.create_profile_for_new_user()
 returns trigger
 language plpgsql
@@ -453,8 +714,10 @@ create policy "Hints are visible to lab participants"
 on public.lab_hints for select to authenticated
 using (
   exists (
-    select 1 from public.unlocked_hints u
-    where u.hint_id = id and u.user_id = (select auth.uid())
+    select 1 from public.labs l
+    join public.modules m on m.id = l.module_id
+    join public.learning_paths p on p.id = m.path_id
+    where l.id = lab_id and l.published and m.published and p.published
   )
   or (select public.has_role('instructor'::public.member_role))
 );
@@ -506,7 +769,7 @@ with check (
 create policy "Own attempts are readable"
 on public.lab_attempts for select to authenticated using (user_id = (select auth.uid()));
 create policy "Solves are visible to signed-in users"
-on public.lab_solves for select to authenticated using (true);
+on public.lab_solves for select to authenticated using (user_id = (select auth.uid()));
 create policy "Own hint unlocks are readable"
 on public.unlocked_hints for select to authenticated using (user_id = (select auth.uid()));
 
@@ -564,7 +827,10 @@ grant select on public.learning_paths, public.modules, public.lessons, public.la
   public.lab_questions, public.lab_hints, public.lab_solutions, public.badges, public.user_badges,
   public.lab_solves to authenticated;
 grant select on public.certificates to authenticated;
-grant select, update on public.profiles to authenticated;
+revoke all on public.profiles from authenticated;
+grant select (username, display_name, avatar_path) on public.profiles to authenticated;
+grant update (username, display_name, avatar_path) on public.profiles to authenticated;
+grant execute on function public.get_my_profile() to authenticated;
 grant select, insert, update on public.lesson_progress to authenticated;
 grant select on public.lab_attempts, public.lab_solves, public.unlocked_hints to authenticated;
 grant select, insert, update, delete on public.bookmarks, public.lesson_notes to authenticated;

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { BookOpen, ShieldCheck } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { signOut } from "@/app/actions/auth";
+import { myProfileSchema } from "@/lib/schemas/profile";
 
 export const dynamic = "force-dynamic";
 
@@ -11,12 +12,13 @@ export default async function DashboardPage() {
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) redirect("/login");
 
-  const [{ data: profile, error: profileError }, { data: paths, error: pathsError }] = await Promise.all([
-    supabase.from("profiles").select("username, display_name, role").eq("id", user.id).single(),
+  const [{ data: profileData, error: profileError }, { data: paths, error: pathsError }] = await Promise.all([
+    supabase.rpc("get_my_profile").single(),
     supabase.from("learning_paths").select("id, slug, title, description").eq("published", true).order("display_order"),
   ]);
   if (profileError) throw new Error(`Could not load learner profile: ${profileError.message}`);
   if (pathsError) throw new Error(`Could not load learning paths: ${pathsError.message}`);
+  const profile = myProfileSchema.parse(profileData);
 
   return (
     <main className="mx-auto min-h-screen max-w-6xl px-5 py-8 sm:px-8">

@@ -1,5 +1,6 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { myProfileSchema } from "@/lib/schemas/profile";
 
 export async function middleware(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -18,23 +19,24 @@ export async function middleware(request: NextRequest) {
     },
   });
 
-  const { data: { user } } = await supabase.auth.getUser();
+  const { data: { user }, error: authError } = await supabase.auth.getUser();
+  if (authError) throw new Error(`Could not verify session: ${authError.message}`);
   const isAdminPage = request.nextUrl.pathname.startsWith("/admin");
   const isDashboardPage = request.nextUrl.pathname.startsWith("/dashboard");
+  const isLearningPage = request.nextUrl.pathname.startsWith("/paths");
+  const isProtectedPage = isAdminPage || isDashboardPage || isLearningPage;
 
-  if ((isAdminPage || isDashboardPage) && !user) {
+  if (isProtectedPage && !user) {
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("next", request.nextUrl.pathname);
     return NextResponse.redirect(loginUrl);
   }
 
-  if (user && (isAdminPage || isDashboardPage)) {
-    const { data: profile, error } = await supabase
-      .from("profiles")
-      .select("role, suspended_at")
-      .eq("id", user.id)
-      .maybeSingle();
+  if (user && isProtectedPage) {
+    const { data: profileData, error } = await supabase.rpc("get_my_profile").maybeSingle();
     if (error) throw new Error(`Could not load account authorization: ${error.message}`);
+    const profile = myProfileSchema.nullable().parse(profileData);
+    if (!profile) return NextResponse.redirect(new URL("/login?error=profile", request.url));
     if (profile?.suspended_at) return NextResponse.redirect(new URL("/login?error=suspended", request.url));
     if (isAdminPage && profile?.role !== "admin") {
       return NextResponse.redirect(new URL("/dashboard?error=forbidden", request.url));
@@ -45,5 +47,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/dashboard/:path*", "/admin/:path*"],
+  matcher: ["/dashboard/:path*", "/admin/:path*", "/paths/:path*"],
 };

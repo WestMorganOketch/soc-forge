@@ -4,7 +4,7 @@ All tables use UUID primary keys and UTC timestamps. Enable RLS on every applica
 
 ## Identity and authorization
 
-- `profiles`: `id` references `auth.users`, unique public `username`, `display_name`, `avatar_path`, `role` (`learner`, `instructor`, `admin`), suspension and timestamps. Users may update safe profile fields only; role changes are administrative.
+- `profiles`: `id` references `auth.users`, unique public `username`, `display_name`, `avatar_path`, `role` (`learner`, `instructor`, `admin`), suspension and timestamps. Direct learner reads expose only public profile fields; a definer RPC returns the signed-in user's own authorization state. Users may update safe profile fields only; role changes are administrative.
 - `admin_audit_log`: actor, action, entity type/id, minimal metadata and timestamp. Only admins may read; inserts are server-controlled.
 
 ## Course content
@@ -14,15 +14,15 @@ All tables use UUID primary keys and UTC timestamps. Enable RLS on every applica
 - `lessons`: module, slug, title, markdown body, duration, display order, published state.
 - `labs`: module, slug, title, scenario/briefing, objectives, dataset storage path, difficulty, estimated minutes, tags, ATT&CK identifiers, points and published state.
 - `lab_solutions`: separate solution markdown, visible only after that learner solves the lab or to authorized staff.
-- `lab_questions`: lab, prompt, answer type, points and ordering. Answer hashes/salts and encrypted regex/range rules live in the inaccessible `private.answer_keys` schema.
-- `lab_hints`: lab, ordering, point cost and hint text.
+- `lab_questions`: lab, prompt, answer type, points and ordering. Salted hashes and encrypted regex/range rules live in the inaccessible `private.answer_keys` schema.
+- `lab_hints`: published hint metadata and point cost; hint text is stored separately in `private.lab_hint_content` and revealed only by the atomic, point-checking unlock function.
 - `lesson_quizzes`: lesson, ordered question/options and server-only correct-answer material.
 
 ## Learner activity
 
 - `lesson_progress`: user, lesson, completion and last-seen timestamps; unique `(user_id, lesson_id)`.
-- `lab_attempts`: user, lab, question, submitted-answer digest, correctness and timestamp. Do not retain raw submissions.
-- `lab_solves`: unique `(user_id, lab_id)`, points awarded and solve timestamp; supports first-blood derivation.
+- `lab_attempts`: user, lab, question, keyed submitted-answer digest, correctness and timestamp. Do not retain raw submissions; database functions serialize submissions per user/lab and enforce a rolling attempt limit.
+- `lab_solves`: unique `(user_id, lab_id)`, points awarded and solve timestamp; readable only to the owner, with first-blood time kept on the lab.
 - `unlocked_hints`: unique `(user_id, hint_id)`, points spent and unlock timestamp.
 - `bookmarks`, `lesson_notes`: user-owned lesson references and notes.
 - `badges`, `user_badges`: catalog and unique user awards.
@@ -31,7 +31,7 @@ All tables use UUID primary keys and UTC timestamps. Enable RLS on every applica
 
 ## Important constraints
 
-Foreign keys cascade only for user-owned disposable activity where appropriate. Published content is readable to authenticated learners; drafts and all answer-key material are instructor/admin-only. Learners can read their own progress, attempts, notes, bookmarks, hint unlocks and certificates; privileged server functions record attempts, solves, hint unlocks and awards. Public certificate verification reveals only the path title, public username and issue time. Public leaderboard views expose only public usernames and aggregate points, not email or private profile fields. Attempt limits are enforced server-side and backed by indexed attempt timestamps; RLS is not a rate limiter. Only service-role functions may store or verify answer material, and they persist hashes or encrypted rules rather than plaintext.
+Foreign keys cascade only for user-owned disposable activity where appropriate. Published content is readable to authenticated learners; drafts and all answer-key material are instructor/admin-only. Learners can read their own progress, attempts, notes, bookmarks, hint unlocks, solves and certificates; privileged server functions record attempts, solves, hint unlocks and awards. Public certificate verification reveals only the path title, public username and issue time. Direct profile queries expose public username/display name/avatar only; the signed-in user's authorization fields are returned by a self-only RPC. Public leaderboard views should expose only public usernames and aggregate points, not email or private profile fields. Attempt limits are enforced server-side and backed by indexed attempt timestamps; RLS is not a rate limiter. Only service-role functions may store or verify answer material, and they persist salted hashes or encrypted rules rather than plaintext.
 
 ## Indexes and uniqueness
 

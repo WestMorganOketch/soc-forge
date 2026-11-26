@@ -1,11 +1,19 @@
+import { readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
+import { config } from "dotenv";
 
+const root = dirname(dirname(fileURLToPath(import.meta.url)));
+config({ path: join(root, ".env") });
+config({ path: join(root, ".env.local"), override: true });
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const encryptionKey = process.env.ANSWER_ENCRYPTION_KEY;
 
-if (!url || !serviceRoleKey) {
+if (!url || !serviceRoleKey || !encryptionKey || encryptionKey.length < 32) {
   throw new Error(
-    "Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY before running npm run seed.",
+    "Set NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, and a 32+ character ANSWER_ENCRYPTION_KEY before running npm run seed.",
   );
 }
 
@@ -13,26 +21,241 @@ const supabase = createClient(url, serviceRoleKey, {
   auth: { autoRefreshToken: false, persistSession: false },
 });
 
-const paths = [
-  {
-    slug: "soc-foundations",
-    title: "SOC Foundations",
-    description: "Core SOC workflows, networking, operating systems, log analysis, phishing, SIEM, and incident tickets.",
+function assertPresent<T>(value: T, label: string): asserts value is NonNullable<T> {
+  if (value === null || value === undefined) {
+    throw new Error(`${label}: no data returned.`);
+  }
+}
+
+async function ensure<T>(
+  result: PromiseLike<{ data: T; error: { message: string } | null }>,
+  label: string,
+): Promise<NonNullable<T>> {
+  const resolved = await result;
+  if (resolved.error) throw new Error(`${label}: ${resolved.error.message}`);
+  assertPresent(resolved.data, label);
+  return resolved.data;
+}
+
+async function ensureOk(
+  result: PromiseLike<{ error: { message: string } | null }>,
+  label: string,
+) {
+  const resolved = await result;
+  if (resolved.error) throw new Error(`${label}: ${resolved.error.message}`);
+}
+
+const paths = await ensure(
+  supabase.from("learning_paths").upsert([
+    {
+      slug: "soc-foundations",
+      title: "SOC Foundations",
+      description: "Core SOC workflows, networking, operating systems, log analysis, phishing, SIEM, and incident tickets.",
+      display_order: 1,
+      published: true,
+    },
+    {
+      slug: "soc-analyst-intermediate",
+      title: "SOC Analyst Intermediate",
+      description: "Detection engineering, endpoint and network investigations, alert triage, and incident response.",
+      display_order: 2,
+      published: true,
+    },
+  ], { onConflict: "slug" }).select("id, slug"),
+  "Could not seed learning paths",
+);
+const foundations = paths.find((path) => path.slug === "soc-foundations");
+if (!foundations) throw new Error("SOC Foundations path was not returned after seeding.");
+
+const modules = await ensure(
+  supabase.from("modules").upsert({
+    path_id: foundations.id,
+    slug: "soc-operations",
+    title: "How a SOC works",
+    summary: "Learn the analyst role, alert workflow, and incident lifecycle before opening an investigation.",
     display_order: 1,
     published: true,
+  }, { onConflict: "path_id,slug" }).select("id").single(),
+  "Could not seed the starter module",
+);
+
+await ensureOk(
+  supabase.from("lessons").upsert({
+    module_id: modules.id,
+    slug: "first-day-in-the-soc",
+    title: "Your first day in the SOC",
+    body_markdown: `## What a security operations center does
+
+A security operations center (SOC) watches for signs that an organization’s systems or information may be at risk. Analysts do not treat every alert as an incident: they check evidence, add context, and decide what action is justified.
+
+### A simple alert workflow
+
+1. **Validate** the alert: confirm its time range, affected account or device, and detection logic.
+2. **Enrich** it with nearby authentication, endpoint, DNS, and network events.
+3. **Assess** impact and confidence. Separate what the logs show from what you suspect.
+4. **Escalate or close** with a concise rationale and supporting evidence.
+5. **Record** the investigation so the next analyst can reproduce your reasoning.
+
+> **Analyst habit:** Write “The log records four failed sign-ins” as an observation. Write “This may indicate password guessing” as a hypothesis until corroborating evidence is found.
+
+### Keep the timeline
+
+Normalize timestamps to UTC before comparing systems. Preserve the original timestamp and timezone in your notes; clock drift and different log sources can otherwise make unrelated events look connected.
+
+\`\`\`text
+08:12:04Z  failed sign-in  account=analyst01  source=203.0.113.77
+08:13:02Z  successful sign-in account=analyst01 source=203.0.113.77
+\`\`\`
+
+The addresses in this exercise use the documentation-only range \`203.0.113.0/24\`. They do not identify a real host.
+
+### Check your understanding
+
+- What evidence would you collect before calling repeated failures a brute-force incident?
+- Why is a successful sign-in after failures important context, but not proof of compromise?
+- Which facts belong in an incident ticket even if the alert turns out to be benign?`,
+    estimated_minutes: 12,
+    display_order: 1,
+    published: true,
+  }, { onConflict: "module_id,slug" }),
+  "Could not seed the introductory lesson",
+);
+
+const datasetPath = "foundations/auth-triage.json";
+const dataset = await readFile(join(root, "supabase", "seed-data", "auth-triage.json"));
+await ensureOk(
+  supabase.storage.from("datasets").upload(datasetPath, dataset, {
+    contentType: "application/json",
+    upsert: true,
+  }),
+  "Could not upload the synthetic authentication dataset",
+);
+
+const lab = await ensure(
+  supabase.from("labs").upsert({
+    module_id: modules.id,
+    slug: "after-hours-auth-review",
+    title: "After-hours authentication review",
+    scenario: `The evening analyst receives an alert for repeated network logon failures on workstation **WS-014**. The next event is a successful logon. Review the synthetic events before deciding whether to escalate.
+
+The dataset includes unrelated service-account maintenance and an ordinary mistyped-password event. Use timestamps and host/account context; a single suspicious-looking event is not enough to establish impact.`,
+    objectives: [
+      "Filter authentication events by status and account.",
+      "Summarize the observed source, target, and timeline.",
+      "Distinguish suspicious evidence from benign context.",
+    ],
+    dataset_path: datasetPath,
+    difficulty: "beginner",
+    estimated_minutes: 20,
+    points: 100,
+    tags: ["authentication", "windows", "log-analysis"],
+    attack_ids: ["T1110"],
+    display_order: 1,
+    published: true,
+  }, { onConflict: "module_id,slug" }).select("id").single(),
+  "Could not seed the starter lab",
+);
+
+const questionSeeds = [
+  {
+    prompt: "Which source IP generated the repeated failed network logons on WS-014?",
+    answer_type: "exact",
+    points: 10,
+    display_order: 1,
+    answer: { answer: "203.0.113.77" },
   },
   {
-    slug: "soc-analyst-intermediate",
-    title: "SOC Analyst Intermediate",
-    description: "Detection engineering, endpoint and network investigations, alert triage, and incident response.",
+    prompt: "Which account was targeted by those repeated failures? (case-insensitive)",
+    answer_type: "case_insensitive",
+    points: 10,
     display_order: 2,
-    published: true,
+    answer: { answer: "analyst01" },
+  },
+  {
+    prompt: "How many failed authentication events are recorded for that source and account on WS-014?",
+    answer_type: "numeric_range",
+    points: 15,
+    display_order: 3,
+    answer: { min: 4, max: 4 },
+  },
+  {
+    prompt: "At what UTC time did the successful network logon for analyst01 occur? Use HH:MM:SS.",
+    answer_type: "exact",
+    points: 15,
+    display_order: 4,
+    answer: { answer: "08:13:02" },
+  },
+  {
+    prompt: "Which Event ID represents the successful Windows logon in this dataset?",
+    answer_type: "exact",
+    points: 15,
+    display_order: 5,
+    answer: { answer: "4624" },
   },
 ];
 
-const { error } = await supabase.from("learning_paths").upsert(paths, { onConflict: "slug" });
-if (error) {
-  throw new Error(`Could not seed learning paths: ${error.message}`);
+for (const questionSeed of questionSeeds) {
+  const { answer, ...question } = questionSeed;
+  const savedQuestion = await ensure(
+    supabase.from("lab_questions").upsert({
+      lab_id: lab.id,
+      ...question,
+    }, { onConflict: "lab_id,display_order" }).select("id").single(),
+    "Could not seed a lab question",
+  );
+  await ensureOk(
+    supabase.rpc("store_lab_answer", {
+      question_id: savedQuestion.id,
+      answer_rule: answer,
+      encryption_key: encryptionKey,
+    }),
+    "Could not store a salted/encrypted answer key",
+  );
 }
 
-console.info(`Seeded ${paths.length} SOC Forge learning paths.`);
+const hintSeeds = [
+  {
+    display_order: 1,
+    point_cost: 0,
+    text: "Start with event IDs 4625 and 4624. Filter to WS-014 and compare the account and source_ip fields.",
+  },
+  {
+    display_order: 2,
+    point_cost: 5,
+    text: "There are four adjacent failure records for the same account and source on WS-014. The success follows at 08:13:02Z.",
+  },
+];
+
+for (const hintSeed of hintSeeds) {
+  const { text, ...hint } = hintSeed;
+  const savedHint = await ensure(
+    supabase.from("lab_hints").upsert({
+      lab_id: lab.id,
+      ...hint,
+    }, { onConflict: "lab_id,display_order" }).select("id").single(),
+    "Could not seed a lab hint",
+  );
+  await ensureOk(
+    supabase.rpc("store_lab_hint", {
+      p_hint_id: savedHint.id,
+      p_hint_text: text,
+    }),
+    "Could not store private hint text",
+  );
+}
+
+await ensureOk(
+  supabase.from("lab_solutions").upsert({
+    lab_id: lab.id,
+    solution_markdown: `## Findings
+
+Four Event ID 4625 records for \`analyst01\` on \`WS-014\` came from \`203.0.113.77\` between 08:12:04Z and 08:12:41Z. A network logon (type 3) succeeded for the same account and source at 08:13:02Z (Event ID 4624).
+
+This sequence is suspicious and warrants escalation under a typical SOC playbook. The events alone do **not** prove that an unauthorized person gained access: confirm the account owner, check endpoint and VPN context, and look for subsequent activity before stating impact.
+
+The service-account success from \`10.10.4.12\` is a separate maintenance event. The failure on \`WS-021\` belongs to another user and has a different explanation in the record.`,
+  }, { onConflict: "lab_id" }),
+  "Could not seed the lab solution",
+);
+
+console.info("Seeded two learning paths and an original foundations lesson and lab.");

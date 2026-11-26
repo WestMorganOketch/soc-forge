@@ -12,19 +12,19 @@ export const dynamic = "force-dynamic";
 export default async function LessonPage({
   params,
 }: {
-  params: Promise<{ pathSlug: string; moduleSlug: string; lessonSlug: string }>;
+  params: Promise<{ slug: string; moduleSlug: string; lessonSlug: string }>;
 }) {
-  const { pathSlug, moduleSlug, lessonSlug } = await params;
+  const { slug, moduleSlug, lessonSlug } = await params;
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) {
-    redirect(`/login?next=${encodeURIComponent(`/paths/${pathSlug}/modules/${moduleSlug}/lessons/${lessonSlug}`)}`);
+    redirect(`/login?next=${encodeURIComponent(`/paths/${slug}/modules/${moduleSlug}/lessons/${lessonSlug}`)}`);
   }
 
   const { data: path, error: pathError } = await supabase
     .from("learning_paths")
     .select("id, slug, title")
-    .eq("slug", pathSlug)
+    .eq("slug", slug)
     .eq("published", true)
     .maybeSingle();
   if (pathError) throw new Error(`Could not load learning path: ${pathError.message}`);

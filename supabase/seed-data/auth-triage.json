@@ -1,0 +1,72 @@
+[
+  {
+    "timestamp": "2026-03-15T08:12:04Z",
+    "event_id": 4625,
+    "host": "WS-014",
+    "username": "analyst01",
+    "source_ip": "203.0.113.77",
+    "status": "failure",
+    "logon_type": 3,
+    "message": "Network logon failed: unknown account"
+  },
+  {
+    "timestamp": "2026-03-15T08:12:16Z",
+    "event_id": 4625,
+    "host": "WS-014",
+    "username": "analyst01",
+    "source_ip": "203.0.113.77",
+    "status": "failure",
+    "logon_type": 3,
+    "message": "Network logon failed: bad password"
+  },
+  {
+    "timestamp": "2026-03-15T08:12:28Z",
+    "event_id": 4625,
+    "host": "WS-014",
+    "username": "analyst01",
+    "source_ip": "203.0.113.77",
+    "status": "failure",
+    "logon_type": 3,
+    "message": "Network logon failed: bad password"
+  },
+  {
+    "timestamp": "2026-03-15T08:12:41Z",
+    "event_id": 4625,
+    "host": "WS-014",
+    "username": "analyst01",
+    "source_ip": "203.0.113.77",
+    "status": "failure",
+    "logon_type": 3,
+    "message": "Network logon failed: bad password"
+  },
+  {
+    "timestamp": "2026-03-15T08:13:02Z",
+    "event_id": 4624,
+    "host": "WS-014",
+    "username": "analyst01",
+    "source_ip": "203.0.113.77",
+    "status": "success",
+    "logon_type": 3,
+    "message": "Network logon succeeded"
+  },
+  {
+    "timestamp": "2026-03-15T08:18:43Z",
+    "event_id": 4624,
+    "host": "WS-014",
+    "username": "svc_backup",
+    "source_ip": "10.10.4.12",
+    "status": "success",
+    "logon_type": 5,
+    "message": "Service account logon; expected maintenance activity"
+  },
+  {
+    "timestamp": "2026-03-15T08:21:10Z",
+    "event_id": 4625,
+    "host": "WS-021",
+    "username": "k.owens",
+    "source_ip": "10.10.8.25",
+    "status": "failure",
+    "logon_type": 2,
+    "message": "Interactive logon failed: mistyped password"
+  }
+]
