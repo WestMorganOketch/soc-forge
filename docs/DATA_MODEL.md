@@ -4,7 +4,7 @@ All tables use UUID primary keys and UTC timestamps. Enable RLS on every applica
 
 ## Identity and authorization
 
-- `profiles`: `id` references `auth.users`, unique public `username`, `display_name`, `avatar_path`, `role` (`learner`, `instructor`, `admin`), suspension and timestamps. Direct learner reads expose only public profile fields; a definer RPC returns the signed-in user's own authorization state. Users may update safe profile fields only; role changes are administrative.
+- `profiles`: `id` references `auth.users`, unique public `username`, `display_name`, `avatar_path`, `role` (`learner`, `facilitator`, `admin`), suspension and timestamps. Direct learner reads expose only public profile fields; a definer RPC returns the signed-in user's own authorization state. Users may update safe profile fields only; role changes are administrative.
 - `admin_audit_log`: actor, action, entity type/id, minimal metadata and timestamp. Only admins may read; inserts are server-controlled.
 
 ## Course content
@@ -26,8 +26,10 @@ All tables use UUID primary keys and UTC timestamps. Enable RLS on every applica
 - `unlocked_hints`: unique `(user_id, hint_id)`, points spent and unlock timestamp.
 - `bookmarks`, `lesson_notes`: user-owned lesson references and notes.
 - `badges`, `user_badges`: catalog and unique user awards.
-- `user_streaks`: user, activity date and derived streak fields.
+- `ranks`: stable slug/title, minimum available points and ordering; rank is derived from the points ledger.
+- `user_streaks`: user and unique UTC activity date; consecutive streak length is derived from activity dates.
 - `certificates`: user, path, unique verification token, issued timestamp and storage path.
+- `ranks`: point threshold catalog; the current rank is derived from net available points (solve awards minus hint costs), not stored redundantly on profiles.
 
 ## Important constraints
 
@@ -35,4 +37,4 @@ Foreign keys cascade only for user-owned disposable activity where appropriate. 
 
 ## Indexes and uniqueness
 
-Unique slugs are scoped to their parent path/module. Add indexes to all foreign keys used in policies, `(user_id, created_at)` attempt lookups, published ordering columns, and certificate verification tokens. Enforce unique progress, solves, hints, badges and streak-day rows with database constraints, not only application checks.
+Unique slugs are scoped to their parent path/module. Add indexes to all foreign keys used in policies, `(user_id, created_at)` attempt lookups, published ordering columns, and certificate verification tokens. Enforce unique progress, solves, hints, badges and streak-day rows with database constraints, not only application checks. A path certificate is issued only when all published lessons and labs are complete; `(user_id, path_id)` makes issuance idempotent.

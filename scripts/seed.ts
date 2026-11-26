@@ -258,4 +258,31 @@ The service-account success from \`10.10.4.12\` is a separate maintenance event.
   "Could not seed the lab solution",
 );
 
-console.info("Seeded two learning paths and an original foundations lesson and lab.");
+await ensureOk(
+  supabase.from("badges").upsert([
+    {
+      slug: "first-solve",
+      title: "First Case Closed",
+      description: "Solve your first practical lab.",
+      icon: "badge-check",
+      published: true,
+    },
+    {
+      slug: "five-solves",
+      title: "Investigator",
+      description: "Solve five practical labs.",
+      icon: "search-check",
+      published: true,
+    },
+    {
+      slug: "ten-lessons",
+      title: "Dedicated Learner",
+      description: "Complete ten lessons.",
+      icon: "book-open-check",
+      published: true,
+    },
+  ], { onConflict: "slug" }),
+  "Could not seed gamification badges",
+);
+
+console.info("Seeded two paths, a starter lesson and lab, and the gamification badges.");

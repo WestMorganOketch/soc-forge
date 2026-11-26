@@ -103,7 +103,7 @@ declare
   encrypted bytea;
   normalized_answer text;
 begin
-  if auth.role() <> 'service_role' or length(encryption_key) < 32 then
+  if coalesce(auth.role(), '') <> 'service_role' or length(encryption_key) < 32 then
     raise exception 'Not authorized';
   end if;
 
@@ -166,7 +166,7 @@ declare
   normalized_answer text;
   submitted_number numeric;
 begin
-  if auth.role() <> 'service_role' or length(encryption_key) < 32
+  if coalesce(auth.role(), '') <> 'service_role' or length(encryption_key) < 32
     or submitted_answer is null or length(submitted_answer) > 500 then
     raise exception 'Not authorized or invalid answer';
   end if;
@@ -509,6 +509,35 @@ create table public.badges (
   published boolean not null default false
 );
 
+create table public.ranks (
+  slug text primary key,
+  title text not null unique,
+  minimum_points integer not null unique check (minimum_points >= 0),
+  display_order integer not null unique
+);
+
+insert into public.ranks (slug, title, minimum_points, display_order) values
+  ('script-kiddie', 'Script Kiddie', 0, 1),
+  ('analyst-trainee', 'Analyst Trainee', 100, 2),
+  ('tier-1', 'Tier 1', 500, 3),
+  ('tier-2', 'Tier 2', 1500, 4),
+  ('tier-3', 'Tier 3', 3500, 5),
+  ('soc-lead', 'SOC Lead', 7000, 6)
+on conflict (slug) do update set
+  title = excluded.title,
+  minimum_points = excluded.minimum_points,
+  display_order = excluded.display_order;
+
+insert into public.badges (slug, title, description, icon, published) values
+  ('first-solve', 'First Case Closed', 'Solve your first practical lab.', 'badge-check', true),
+  ('five-solves', 'Investigator', 'Solve five practical labs.', 'search-check', true),
+  ('ten-lessons', 'Dedicated Learner', 'Complete ten lessons.', 'book-open-check', true)
+on conflict (slug) do update set
+  title = excluded.title,
+  description = excluded.description,
+  icon = excluded.icon,
+  published = excluded.published;
+
 create table public.user_badges (
   user_id uuid not null references public.profiles(id) on delete cascade,
   badge_id uuid not null references public.badges(id) on delete cascade,
@@ -516,11 +545,111 @@ create table public.user_badges (
   primary key (user_id, badge_id)
 );
 
+create or replace function public.award_badges_for_solve()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  insert into public.user_badges (user_id, badge_id)
+  select new.user_id, b.id
+  from public.badges b
+  where b.published
+    and (
+      b.slug = 'first-solve'
+      or (b.slug = 'five-solves' and (
+        select count(*) from public.lab_solves s where s.user_id = new.user_id
+      ) >= 5)
+    )
+  on conflict (user_id, badge_id) do nothing;
+  return new;
+end;
+$$;
+create trigger lab_solve_awards_badges
+after insert on public.lab_solves
+for each row execute function public.award_badges_for_solve();
+
+create or replace function public.award_badge(p_user_id uuid, p_badge_slug text)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  awarded boolean := false;
+begin
+  if coalesce(auth.role(), '') <> 'service_role'
+    or p_user_id is null or p_badge_slug is null then
+    raise exception using errcode = '42501', message = 'Not authorized';
+  end if;
+  insert into public.user_badges (user_id, badge_id)
+  select p_user_id, b.id
+  from public.badges b
+  where b.slug = p_badge_slug and b.published
+  on conflict (user_id, badge_id) do nothing
+  returning true into awarded;
+  return coalesce(awarded, false);
+end;
+$$;
+revoke all on function public.award_badge(uuid, text) from public, anon, authenticated;
+grant execute on function public.award_badge(uuid, text) to service_role;
+
 create table public.user_streaks (
   user_id uuid not null references public.profiles(id) on delete cascade,
   activity_date date not null,
   primary key (user_id, activity_date)
 );
+
+create or replace function public.record_learner_activity()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  insert into public.user_streaks (user_id, activity_date)
+  values (new.user_id, (now() at time zone 'UTC')::date)
+  on conflict (user_id, activity_date) do nothing;
+  return new;
+end;
+$$;
+create trigger lesson_completion_records_activity
+after insert or update of completed_at on public.lesson_progress
+for each row
+when (new.completed_at is not null)
+execute function public.record_learner_activity();
+
+create or replace function public.award_lesson_badges()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.completed_at is not null then
+    insert into public.user_badges (user_id, badge_id)
+    select new.user_id, b.id
+    from public.badges b
+    where b.slug = 'ten-lessons' and b.published
+      and (
+        select count(*) from public.lesson_progress p
+        where p.user_id = new.user_id and p.completed_at is not null
+      ) >= 10
+    on conflict (user_id, badge_id) do nothing;
+  end if;
+  return new;
+end;
+$$;
+create trigger lesson_completion_awards_badges
+after insert or update of completed_at on public.lesson_progress
+for each row
+when (new.completed_at is not null)
+execute function public.award_lesson_badges();
+
+create trigger lab_attempt_records_activity
+after insert on public.lab_attempts
+for each row execute function public.record_learner_activity();
 
 create table public.certificates (
   id uuid primary key default gen_random_uuid(),
@@ -541,6 +670,220 @@ create table public.admin_audit_log (
   metadata jsonb not null default '{}',
   created_at timestamptz not null default now()
 );
+
+create or replace function public.get_my_gamification()
+returns table (
+  points integer,
+  labs_solved integer,
+  current_streak integer,
+  rank_slug text,
+  rank_title text,
+  badges jsonb
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with balances as (
+    select
+      coalesce((
+        select sum(s.points_awarded)::integer
+        from public.lab_solves s
+        where s.user_id = (select auth.uid())
+      ), 0)
+      - coalesce((
+        select sum(u.points_spent)::integer
+        from public.unlocked_hints u
+        where u.user_id = (select auth.uid())
+      ), 0) as available_points,
+      (
+        select count(*)::integer
+        from public.lab_solves s
+        where s.user_id = (select auth.uid())
+      ) as solve_count
+  ),
+  streak_groups as (
+    select
+      s.activity_date,
+      s.activity_date - row_number() over (order by s.activity_date)::integer as group_start
+    from public.user_streaks s
+    where s.user_id = (select auth.uid())
+  ),
+  latest_streak as (
+    select count(*)::integer as day_count, max(g.activity_date) as last_activity
+    from streak_groups g
+    where g.group_start = (
+      select latest.group_start
+      from streak_groups latest
+      order by latest.activity_date desc
+      limit 1
+    )
+  )
+  select
+    greatest(0, b.available_points),
+    b.solve_count,
+    case
+      when s.last_activity >= (now() at time zone 'UTC')::date - 1 then s.day_count
+      else 0
+    end,
+    learner_rank.slug,
+    learner_rank.title,
+    coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'slug', badge.slug, 'title', badge.title, 'description', badge.description,
+        'icon', badge.icon, 'awarded_at', award.awarded_at
+      ) order by award.awarded_at desc)
+      from public.user_badges award
+      join public.badges badge on badge.id = award.badge_id
+      where award.user_id = (select auth.uid()) and badge.published
+    ), '[]'::jsonb)
+  from balances b
+  cross join latest_streak s
+  cross join lateral (
+    select r.slug, r.title from public.ranks r
+    where r.minimum_points <= greatest(0, b.available_points)
+    order by r.minimum_points desc
+    limit 1
+  ) learner_rank;
+$$;
+revoke all on function public.get_my_gamification() from public, anon;
+grant execute on function public.get_my_gamification() to authenticated;
+
+create or replace function public.issue_my_certificate(p_path_id uuid)
+returns table (verification_token uuid, issued_at timestamptz)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  learner_id uuid := auth.uid();
+  published_lessons bigint;
+  completed_lessons bigint;
+  published_labs bigint;
+  solved_labs bigint;
+begin
+  if learner_id is null then
+    raise exception using errcode = '42501', message = 'Authentication required';
+  end if;
+  if not exists (
+    select 1 from public.learning_paths p
+    where p.id = p_path_id and p.published
+  ) then
+    raise exception using errcode = '22023', message = 'Learning path is not available';
+  end if;
+
+  select count(*) into published_lessons
+  from public.lessons l
+  join public.modules m on m.id = l.module_id
+  where m.path_id = p_path_id and m.published and l.published;
+  select count(*) into completed_lessons
+  from public.lesson_progress progress
+  join public.lessons l on l.id = progress.lesson_id
+  join public.modules m on m.id = l.module_id
+  where progress.user_id = learner_id and progress.completed_at is not null
+    and m.path_id = p_path_id and m.published and l.published;
+  select count(*) into published_labs
+  from public.labs l
+  join public.modules m on m.id = l.module_id
+  where m.path_id = p_path_id and m.published and l.published;
+  select count(*) into solved_labs
+  from public.lab_solves solve
+  join public.labs l on l.id = solve.lab_id
+  join public.modules m on m.id = l.module_id
+  where solve.user_id = learner_id and m.path_id = p_path_id
+    and m.published and l.published;
+
+  if published_lessons + published_labs = 0
+    or completed_lessons <> published_lessons
+    or solved_labs <> published_labs then
+    raise exception using errcode = 'P0001', message = 'PATH_NOT_COMPLETE';
+  end if;
+
+  insert into public.certificates (user_id, path_id)
+  values (learner_id, p_path_id)
+  on conflict (user_id, path_id) do nothing;
+  return query
+    select c.verification_token, c.issued_at
+    from public.certificates c
+    where c.user_id = learner_id and c.path_id = p_path_id;
+end;
+$$;
+revoke all on function public.issue_my_certificate(uuid) from public, anon;
+grant execute on function public.issue_my_certificate(uuid) to authenticated;
+
+create or replace function public.get_leaderboard(
+  p_path_id uuid default null,
+  p_limit integer default 20
+)
+returns table (
+  position bigint,
+  username text,
+  points integer,
+  labs_solved integer
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null or p_limit is null or p_limit < 1 or p_limit > 50 then
+    raise exception using errcode = '42501', message = 'Not authorized or invalid leaderboard limit';
+  end if;
+  if p_path_id is not null and not exists (
+    select 1 from public.learning_paths p
+    where p.id = p_path_id and p.published
+  ) then
+    raise exception using errcode = '22023', message = 'Learning path is not available';
+  end if;
+
+  return query
+  with totals as (
+    select
+      s.user_id,
+      count(*)::integer as solve_count,
+      sum(s.points_awarded)::integer as earned,
+      coalesce((
+        select sum(u.points_spent)::integer
+        from public.unlocked_hints u
+        join public.lab_hints h on h.id = u.hint_id
+        join public.labs hint_lab on hint_lab.id = h.lab_id
+        join public.modules hint_module on hint_module.id = hint_lab.module_id
+        where u.user_id = s.user_id
+            and (p_path_id is null or hint_module.path_id = p_path_id)
+            and hint_lab.published and hint_module.published
+            and exists (
+              select 1 from public.learning_paths hint_path
+              where hint_path.id = hint_module.path_id and hint_path.published
+            )
+      ), 0) as spent
+    from public.lab_solves s
+    join public.labs l on l.id = s.lab_id
+    join public.modules m on m.id = l.module_id
+    join public.learning_paths p on p.id = m.path_id
+    where (p_path_id is null or m.path_id = p_path_id)
+      and l.published and m.published and p.published
+    group by s.user_id
+  ),
+  ranked as (
+    select
+      row_number() over (order by greatest(0, t.earned - t.spent) desc, profile.username)::bigint as row_position,
+      profile.username,
+      greatest(0, t.earned - t.spent)::integer as score,
+      t.solve_count
+    from totals t
+    join public.profiles profile on profile.id = t.user_id
+    where profile.suspended_at is null
+  )
+  select r.row_position, r.username, r.score, r.solve_count
+  from ranked r
+  order by r.row_position
+  limit p_limit;
+end;
+$$;
+revoke all on function public.get_leaderboard(uuid, integer) from public, anon;
+grant execute on function public.get_leaderboard(uuid, integer) to authenticated;
 
 create or replace function public.has_role(required_role public.member_role)
 returns boolean
@@ -630,7 +973,7 @@ begin
   foreach table_name in array array[
     'profiles', 'learning_paths', 'modules', 'lessons', 'labs', 'lab_questions',
     'lab_hints', 'lab_solutions', 'lesson_progress', 'lab_attempts', 'lab_solves', 'unlocked_hints',
-    'bookmarks', 'lesson_notes', 'badges', 'user_badges', 'user_streaks',
+    'bookmarks', 'lesson_notes', 'badges', 'ranks', 'user_badges', 'user_streaks',
     'certificates', 'admin_audit_log'
   ] loop
     execute format('alter table public.%I enable row level security', table_name);
@@ -787,6 +1130,8 @@ create policy "Staff manage badges"
 on public.badges for all to authenticated
 using ((select public.has_role('instructor'::public.member_role)))
 with check ((select public.has_role('instructor'::public.member_role)));
+create policy "Ranks are readable"
+on public.ranks for select to authenticated using (true);
 create policy "Badge awards are visible"
 on public.user_badges for select to authenticated using (true);
 create policy "Own streaks are readable"
@@ -808,7 +1153,7 @@ as $$
   from public.certificates c
   join public.learning_paths p on p.id = c.path_id
   join public.profiles profile on profile.id = c.user_id
-  where c.verification_token = token;
+  where c.verification_token = token and p.published and profile.suspended_at is null;
 $$;
 revoke all on function public.verify_certificate(uuid) from public;
 grant execute on function public.verify_certificate(uuid) to anon, authenticated;
@@ -825,7 +1170,7 @@ create index solves_lab_time_idx on public.lab_solves(lab_id, solved_at);
 grant usage on schema public to anon, authenticated;
 grant select on public.learning_paths, public.modules, public.lessons, public.labs,
   public.lab_questions, public.lab_hints, public.lab_solutions, public.badges, public.user_badges,
-  public.lab_solves to authenticated;
+  public.lab_solves, public.ranks to authenticated;
 grant select on public.certificates to authenticated;
 revoke all on public.profiles from authenticated;
 grant select (username, display_name, avatar_path) on public.profiles to authenticated;

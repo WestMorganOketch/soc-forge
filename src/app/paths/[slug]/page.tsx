@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { CheckCircle2, Circle, Clock3 } from "lucide-react";
+import { z } from "zod";
 import { markLessonComplete } from "@/app/actions/progress";
 import { createClient } from "@/lib/supabase/server";
 
@@ -38,6 +39,7 @@ export default async function LearningPathPage({
     { data: lessons, error: lessonsError },
     { data: labs, error: labsError },
     { data: progress, error: progressError },
+    { data: solves, error: solvesError },
   ] =
     moduleIds.length > 0
       ? await Promise.all([
@@ -47,17 +49,34 @@ export default async function LearningPathPage({
             .in("module_id", moduleIds).eq("published", true).order("display_order"),
           supabase.from("lesson_progress").select("lesson_id, completed_at")
             .eq("user_id", user.id).not("completed_at", "is", null),
+          supabase.from("lab_solves").select("lab_id").eq("user_id", user.id),
         ])
-      : [{ data: [], error: null }, { data: [], error: null }, { data: [], error: null }];
+      : [{ data: [], error: null }, { data: [], error: null }, { data: [], error: null }, { data: [], error: null }];
   if (lessonsError) throw new Error(`Could not load lessons: ${lessonsError.message}`);
   if (labsError) throw new Error(`Could not load labs: ${labsError.message}`);
   if (progressError) throw new Error(`Could not load learner progress: ${progressError.message}`);
+  if (solvesError) throw new Error(`Could not load lab solves: ${solvesError.message}`);
 
   const completed = new Set((progress ?? []).map((item) => item.lesson_id));
+  const solved = new Set((solves ?? []).map((item) => item.lab_id));
   const completedCount = (lessons ?? []).filter((lesson) => completed.has(lesson.id)).length;
-  const completionPercent = lessons?.length
-    ? Math.round((completedCount / lessons.length) * 100)
+  const allContentCount = (lessons?.length ?? 0) + (labs?.length ?? 0);
+  const solvedCount = (labs ?? []).filter((lab) => solved.has(lab.id)).length;
+  const completionPercent = allContentCount
+    ? Math.round(((completedCount + solvedCount) / allContentCount) * 100)
     : 0;
+  const pathComplete = allContentCount > 0
+    && completedCount === (lessons?.length ?? 0)
+    && (labs ?? []).every((lab) => solved.has(lab.id));
+  let certificateToken: string | null = null;
+  if (pathComplete) {
+    const { data: certificateData, error: certificateError } = await supabase
+      .rpc("issue_my_certificate", { p_path_id: path.id });
+    if (certificateError) throw new Error(`Could not issue path certificate: ${certificateError.message}`);
+    const certificate = z.array(z.object({ verification_token: z.string().uuid() })).parse(certificateData)[0];
+    if (!certificate) throw new Error("Certificate service returned no verification token.");
+    certificateToken = certificate.verification_token;
+  }
   const basePath = `/paths/${path.slug}`;
 
   return (
@@ -71,9 +90,20 @@ export default async function LearningPathPage({
           <div className="h-2 flex-1 overflow-hidden rounded-full bg-forge-line" role="progressbar" aria-label="Path completion" aria-valuenow={completionPercent} aria-valuemin={0} aria-valuemax={100}>
             <div className="h-full rounded-full bg-forge-mint" style={{ width: `${completionPercent}%` }} />
           </div>
-          <span>{completedCount}/{lessons?.length ?? 0} lessons · {completionPercent}%</span>
+          <span>{completedCount}/{lessons?.length ?? 0} lessons · {solvedCount}/{labs?.length ?? 0} labs · {completionPercent}%</span>
         </div>
       </header>
+
+      {certificateToken && (
+        <aside className="mb-6 rounded-xl border border-forge-mint/30 bg-forge-mint/5 p-5" aria-label="Path certificate">
+          <h2 className="font-semibold text-forge-mint">Path completed — certificate issued</h2>
+          <p className="mt-2 text-sm text-forge-muted">Your completion record is publicly verifiable using its unique code.</p>
+          <div className="mt-4 flex flex-wrap gap-4 text-sm">
+            <Link href={`/verify/${certificateToken}`} className="text-forge-mint underline">Verify certificate</Link>
+            <a href={`/certificates/${certificateToken}`} className="text-forge-mint underline">Download PDF with QR code</a>
+          </div>
+        </aside>
+      )}
 
       <section className="space-y-5" aria-label="Modules and lessons">
         {(modules ?? []).map((module, index) => {
