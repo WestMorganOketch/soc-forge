@@ -435,9 +435,16 @@ describe("PGlite Supabase migration verification", () => {
     )).toBe(true);
 
     const first = claimed.rows[0];
-    expect(first).toBeDefined();
+    if (!first) throw new Error("Automation claim returned no event to acknowledge.");
+    const stale = claimed.rows.find((row) => row.event_id !== first.event_id);
+    if (!stale) throw new Error("Automation claim returned no event to expire.");
+    await asPrivilegedClaimExec(ids.admin, `
+      update public.automation_outbox
+      set attempts = 5, locked_at = now() - interval '16 minutes'
+      where id = '${stale.event_id}';
+    `);
     await asRoleAndCommit("service_role", ids.admin, `
-      select public.complete_automation_event('${first?.event_id}', false, 'SMTP unavailable')
+      select public.complete_automation_event('${first.event_id}', false, 'SMTP unavailable')
     `);
     const retry = await asRoleAndCommit<{ event_id: string; attempts: number }>(
       "service_role",
@@ -445,17 +452,23 @@ describe("PGlite Supabase migration verification", () => {
       "select * from public.claim_automation_events(100)",
     );
     expect(retry.rows).toContainEqual(expect.objectContaining({
-      event_id: first?.event_id,
-      attempts: (first?.attempts ?? 0) + 1,
+      event_id: first.event_id,
+      attempts: first.attempts + 1,
     }));
     await asRoleAndCommit("service_role", ids.admin, `
-      select public.complete_automation_event('${first?.event_id}', true, null)
+      select public.complete_automation_event('${first.event_id}', true, null)
     `);
     const delivered = await db.query<{ status: string }>(
       "select status from public.automation_outbox where id = $1",
-      [first?.event_id],
+      [first.event_id],
     );
     expect(delivered.rows[0]?.status).toBe("delivered");
+
+    const failed = await db.query<{ status: string }>(
+      "select status from public.automation_outbox where id = $1",
+      [stale.event_id],
+    );
+    expect(failed.rows[0]?.status).toBe("failed");
   });
 
   it("queues idempotent deadline reminders and weekly cohort digests", async () => {
@@ -503,5 +516,45 @@ describe("PGlite Supabase migration verification", () => {
       `select public.enqueue_weekly_cohort_digests('${week}')`,
     );
     expect(digestsAgain.rows[0]?.enqueue_weekly_cohort_digests).toBe(0);
+
+    await asRoleAndCommit("service_role", ids.admin, "select public.enqueue_weekly_cohort_digests()");
+    const defaultWeek = await db.query<{ week_start: string }>(`
+      select payload ->> 'week_start' as week_start from public.automation_outbox
+      where dedupe_key = 'cohort:${ids.cohort}:week:' ||
+        date_trunc('week', (now() at time zone 'UTC') - interval '7 days')::date::text
+    `);
+    expect(defaultWeek.rows[0]?.week_start).toBeTruthy();
+  });
+
+  it("limits automation signature nonces to one use and service-role access", async () => {
+    const nonce = "00000000-0000-4000-8000-000000000381";
+    await expect(asRoleAndCommit("authenticated", ids.learner, `
+      select public.register_automation_webhook_request('${nonce}')
+    `)).rejects.toThrow("permission denied for function register_automation_webhook_request");
+    await asRoleAndCommit("service_role", ids.admin, `
+      select public.register_automation_webhook_request('${nonce}')
+    `);
+    await expect(asRoleAndCommit("service_role", ids.admin, `
+      select public.register_automation_webhook_request('${nonce}')
+    `)).rejects.toThrow("AUTOMATION_REQUEST_REPLAYED");
+    await asRoleExec("service_role", ids.admin, `
+      do $$
+      declare
+        request_number integer;
+      begin
+        for request_number in 1..59 loop
+          perform public.register_automation_webhook_request(gen_random_uuid());
+        end loop;
+        begin
+          perform public.register_automation_webhook_request(gen_random_uuid());
+          raise exception 'rate limiter did not reject request 61';
+        exception when others then
+          if sqlerrm <> 'AUTOMATION_RATE_LIMITED' then
+            raise;
+          end if;
+        end;
+      end;
+      $$;
+    `);
   });
 });

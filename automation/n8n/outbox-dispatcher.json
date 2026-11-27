@@ -1,0 +1,156 @@
+{
+  "name": "SOC Forge - outbox email dispatcher",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "30f42320-6b29-49bf-96dc-a8b5a813bdd1",
+      "name": "Poll every minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 280]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const crypto = require('crypto');\nconst timestamp = String(Math.floor(Date.now() / 1000));\nconst nonce = crypto.randomUUID();\nconst body = JSON.stringify({ limit: 25 });\nconst signature = crypto.createHmac('sha256', process.env.AUTOMATION_WEBHOOK_SECRET).update(`${timestamp}.${nonce}.${body}`).digest('hex');\nreturn [{ json: { timestamp, nonce, signature, body } }];"
+      },
+      "id": "124fa753-9f4b-4ce8-92a5-74d810cb9eb5",
+      "name": "Sign claim request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 280]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SOC_FORGE_APP_URL }}/api/automation/claim",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "content-type", "value": "application/json" },
+            { "name": "x-socforge-timestamp", "value": "={{ $json.timestamp }}" },
+            { "name": "x-socforge-nonce", "value": "={{ $json.nonce }}" },
+            { "name": "x-socforge-signature", "value": "={{ $json.signature }}" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": false
+            }
+          }
+        }
+      },
+      "id": "a9d1727f-02cc-4852-bf3d-bd1f6c6d9fcf",
+      "name": "Claim queued events",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 280]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "events",
+        "options": {}
+      },
+      "id": "03b9a2c6-53d0-41bd-a688-4038ca123002",
+      "name": "Split events",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [900, 280]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const event = $json;\nconst payload = event.payload || {};\nconst appUrl = process.env.SOC_FORGE_APP_URL;\nlet subject;\nlet text;\nswitch (event.event_type) {\n  case 'welcome':\n    subject = 'Welcome to SOC Forge';\n    text = `Welcome${payload.username ? `, ${payload.username}` : ''}! Start learning at ${appUrl}/dashboard.`;\n    break;\n  case 'facilitator_content_submitted':\n    subject = 'SOC Forge content needs review';\n    text = `${payload.author_username || 'A facilitator'} submitted ${payload.content_type} ${payload.content_id} for review. Review it at ${appUrl}/admin.`;\n    break;\n  case 'facilitator_content_approved':\n    subject = 'SOC Forge content approved';\n    text = `Your ${payload.content_type} “${payload.title || payload.content_id}” was approved. Open your portal at ${appUrl}/facilitator.`;\n    break;\n  case 'facilitator_content_rejected':\n    subject = 'SOC Forge content needs changes';\n    text = `Your ${payload.content_type} “${payload.title || payload.content_id}” was not approved. ${payload.feedback || 'Review your facilitator portal for details.'} ${appUrl}/facilitator.`;\n    break;\n  case 'assignment_deadline_reminder':\n    subject = 'SOC Forge assignment deadline reminder';\n    text = `The ${payload.target_type} assignment for ${payload.cohort_title} is due ${payload.due_at}. Open your dashboard at ${appUrl}/dashboard.`;\n    break;\n  case 'weekly_cohort_digest':\n    subject = `Weekly SOC Forge cohort digest: ${payload.cohort_title}`;\n    text = `Week starting ${payload.week_start}\\nLearners: ${payload.member_count}\\nLesson completions: ${payload.completed_lessons}\\nLab attempts: ${payload.lab_attempts}\\nLab solves: ${payload.lab_solves}\\nOpen the facilitator portal: ${appUrl}/facilitator.`;\n    break;\n  default:\n    throw new Error(`Unsupported SOC Forge event type: ${event.event_type}`);\n}\nreturn { json: { eventId: event.event_id, recipient: event.recipient_email, subject, text } };"
+      },
+      "id": "2ec6c49c-2ca7-49ca-9c38-848a99ed57b5",
+      "name": "Prepare message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 280]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.SOC_FORGE_EMAIL_FROM }}",
+        "toEmail": "={{ $json.recipient }}",
+        "subject": "={{ $json.subject }}",
+        "text": "={{ $json.text }}",
+        "options": {}
+      },
+      "id": "29b84f85-3534-451d-8bda-8b5025e7d5e0",
+      "name": "Send notification email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [1340, 280],
+      "credentials": {
+        "smtp": {
+          "name": "SOC Forge SMTP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const crypto = require('crypto');\nconst event = $('Prepare message').item.json;\nconst timestamp = String(Math.floor(Date.now() / 1000));\nconst nonce = crypto.randomUUID();\nconst body = JSON.stringify({ eventId: event.eventId, success: true });\nconst signature = crypto.createHmac('sha256', process.env.AUTOMATION_WEBHOOK_SECRET).update(`${timestamp}.${nonce}.${body}`).digest('hex');\nreturn { json: { timestamp, nonce, signature, body } };"
+      },
+      "id": "63be3f13-df2d-475f-b45a-87b91c3b356e",
+      "name": "Sign delivery acknowledgement",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1560, 280]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SOC_FORGE_APP_URL }}/api/automation/ack",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "content-type", "value": "application/json" },
+            { "name": "x-socforge-timestamp", "value": "={{ $json.timestamp }}" },
+            { "name": "x-socforge-nonce", "value": "={{ $json.nonce }}" },
+            { "name": "x-socforge-signature", "value": "={{ $json.signature }}" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {}
+      },
+      "id": "bd044e18-9bf0-4901-afc2-63e369ca7855",
+      "name": "Acknowledge delivery",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1780, 280]
+    }
+  ],
+  "connections": {
+    "Poll every minute": { "main": [[{ "node": "Sign claim request", "type": "main", "index": 0 }]] },
+    "Sign claim request": { "main": [[{ "node": "Claim queued events", "type": "main", "index": 0 }]] },
+    "Claim queued events": { "main": [[{ "node": "Split events", "type": "main", "index": 0 }]] },
+    "Split events": { "main": [[{ "node": "Prepare message", "type": "main", "index": 0 }]] },
+    "Prepare message": { "main": [[{ "node": "Send notification email", "type": "main", "index": 0 }]] },
+    "Send notification email": { "main": [[{ "node": "Sign delivery acknowledgement", "type": "main", "index": 0 }]] },
+    "Sign delivery acknowledgement": { "main": [[{ "node": "Acknowledge delivery", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "UTC"
+  },
+  "versionId": "6432efc2-3293-481e-9581-eef81c014aec"
+}

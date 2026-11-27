@@ -1,0 +1,68 @@
+{
+  "name": "SOC Forge - assignment deadline reminders",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "20b9177e-5444-4c51-8b38-9af0b4e31076",
+      "name": "Run hourly",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const crypto = require('crypto');\nconst timestamp = String(Math.floor(Date.now() / 1000));\nconst nonce = crypto.randomUUID();\nconst body = JSON.stringify({ job: 'assignment_deadlines', horizonHours: 24 });\nconst signature = crypto.createHmac('sha256', process.env.AUTOMATION_WEBHOOK_SECRET).update(`${timestamp}.${nonce}.${body}`).digest('hex');\nreturn [{ json: { timestamp, nonce, signature, body } }];"
+      },
+      "id": "661b6825-0915-4ba2-924e-6523a2febfd2",
+      "name": "Sign enqueue request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SOC_FORGE_APP_URL }}/api/automation/enqueue",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "content-type", "value": "application/json" },
+            { "name": "x-socforge-timestamp", "value": "={{ $json.timestamp }}" },
+            { "name": "x-socforge-nonce", "value": "={{ $json.nonce }}" },
+            { "name": "x-socforge-signature", "value": "={{ $json.signature }}" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {}
+      },
+      "id": "c1bde4dc-e734-42bf-bae1-9c18e5360267",
+      "name": "Enqueue deadline reminders",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 300]
+    }
+  ],
+  "connections": {
+    "Run hourly": { "main": [[{ "node": "Sign enqueue request", "type": "main", "index": 0 }]] },
+    "Sign enqueue request": { "main": [[{ "node": "Enqueue deadline reminders", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "UTC"
+  },
+  "versionId": "c6f17b10-4426-4d22-ae07-a55b7ce34530"
+}

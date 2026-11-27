@@ -28,4 +28,10 @@ To provision a demo facilitator at the same time, also set `DEMO_FACILITATOR_EMA
 
 Administrators can manage courses at `/admin/content`, export a content JSON bundle, or import a bundle. Exports intentionally omit private answers and hint text. Before importing, add `answerRule` for each question and `privateText` for each hint to the bundle; the import action validates and stores these using the private database routines, keeps all imported content as drafts, and does not import dataset objects. Upload JSON datasets again from the admin content manager. Do not commit import files containing canonical answers.
 
+## n8n notifications
+
+The app writes signup and content-review notifications to a transactional outbox; scheduled jobs add one reminder for each assignment due within 24 hours and a weekly aggregate digest for the previous UTC week. These events contain no canonical answers. Signed app endpoints let n8n claim, acknowledge, and enqueue work without giving n8n the Supabase service-role key.
+
+Copy `.env.example` to `.env`, generate independent random values for `AUTOMATION_WEBHOOK_SECRET`, `N8N_DB_PASSWORD`, and `N8N_ENCRYPTION_KEY`, and set `SOC_FORGE_APP_URL` to an address reachable from the container. Run the Next app at that URL, then run `docker compose up -d`. Follow [automation/n8n/README.md](../automation/n8n/README.md) to create the n8n owner, import the three workflows, configure SMTP, and activate them. The editor binds to `127.0.0.1:5678`; do not expose it publicly without TLS and additional access controls. Docker/SMTP execution is not covered by the offline PGlite suite.
+
 Stop the local stack with `npm run db:stop`.
