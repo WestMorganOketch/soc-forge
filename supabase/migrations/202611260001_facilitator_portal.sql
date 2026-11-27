@@ -2,6 +2,17 @@ alter type public.member_role rename value 'instructor' to 'facilitator';
 
 create type public.content_review_status as enum ('draft', 'submitted', 'published', 'rejected');
 
+create table private.facilitator_publication_authorizations (
+  transaction_id bigint not null,
+  actor_id uuid not null,
+  table_name text not null,
+  content_id uuid not null,
+  content_status public.content_review_status not null,
+  published boolean not null,
+  primary key (transaction_id, actor_id, table_name, content_id)
+);
+revoke all on private.facilitator_publication_authorizations from public, anon, authenticated;
+
 alter table public.lesson_progress
   add column time_spent_seconds integer not null default 0 check (time_spent_seconds >= 0);
 
@@ -246,6 +257,8 @@ as $$
 declare
   parent_author uuid;
   parent_id uuid;
+  entity_id uuid;
+  workflow_authorized boolean := false;
 begin
   if coalesce(auth.role(), '') = 'service_role' then
     return new;
@@ -275,15 +288,31 @@ begin
     end if;
   end if;
 
+  entity_id := coalesce(
+    nullif(to_jsonb(new) ->> 'id', '')::uuid,
+    nullif(to_jsonb(new) ->> 'lab_id', '')::uuid
+  );
+  select exists (
+    select 1
+    from private.facilitator_publication_authorizations workflow_marker
+    where workflow_marker.transaction_id = txid_current()
+      and workflow_marker.actor_id = auth.uid()
+      and workflow_marker.table_name = tg_table_name
+      and workflow_marker.content_id = entity_id
+      and workflow_marker.content_status = new.review_status
+      and workflow_marker.published = coalesce(to_jsonb(new) ->> 'published', 'false')::boolean
+  ) into workflow_authorized;
   if new.review_status = 'published'
-    and coalesce(current_setting('app.content_workflow', true), '') <> 'approved'
-    and coalesce(auth.role(), '') <> 'service_role' then
+    and coalesce(auth.role(), '') <> 'service_role'
+    and not public.has_role('admin'::public.member_role)
+    and not workflow_authorized then
     raise exception using errcode = '42501', message = 'Only administrators can publish content';
   end if;
   if tg_table_name in ('learning_paths', 'modules', 'lessons', 'labs')
     and new.published
-    and coalesce(current_setting('app.content_workflow', true), '') <> 'approved'
-    and coalesce(auth.role(), '') <> 'service_role' then
+    and coalesce(auth.role(), '') <> 'service_role'
+    and not public.has_role('admin'::public.member_role)
+    and not workflow_authorized then
     raise exception using errcode = '42501', message = 'Only the review workflow can publish content';
   end if;
   if tg_table_name = 'learning_paths' then
@@ -351,21 +380,35 @@ begin
     or p_answer_type is null or p_display_order is null or p_display_order < 1
     or not exists (
       select 1 from public.profiles p
-      where p.id = p_user_id and p.role = 'facilitator' and p.suspended_at is null
+      where p.id = p_user_id and p.role in ('facilitator', 'admin') and p.suspended_at is null
     )
     or not exists (
-      select 1 from public.labs l where l.id = p_lab_id and l.author_id = p_user_id
+      select 1 from public.labs l
+      where l.id = p_lab_id and (
+        l.author_id = p_user_id
+        or exists (select 1 from public.profiles p where p.id = p_user_id and p.role = 'admin')
+      )
     ) then
     raise exception using errcode = '42501', message = 'Invalid facilitator question request';
   end if;
   if p_question_id is null then
     insert into public.lab_questions(lab_id, author_id, prompt, answer_type, display_order, review_status)
-    values (p_lab_id, p_user_id, p_prompt, p_answer_type, p_display_order, 'draft')
+    values (
+      p_lab_id,
+      coalesce((select l.author_id from public.labs l where l.id = p_lab_id), p_user_id),
+      p_prompt,
+      p_answer_type,
+      p_display_order,
+      'draft'
+    )
     returning id into saved_id;
   else
     update public.lab_questions
     set prompt = p_prompt, answer_type = p_answer_type, review_status = 'draft'
-    where id = p_question_id and lab_id = p_lab_id and author_id = p_user_id
+    where id = p_question_id and lab_id = p_lab_id and (
+      author_id = p_user_id
+      or exists (select 1 from public.profiles p where p.id = p_user_id and p.role = 'admin')
+    )
     returning id into saved_id;
     if saved_id is null then
       raise exception using errcode = '42501', message = 'Question is not owned by this facilitator';
@@ -400,21 +443,34 @@ begin
     or p_hint_text is null or length(p_hint_text) not between 1 and 1000
     or not exists (
       select 1 from public.profiles p
-      where p.id = p_user_id and p.role = 'facilitator' and p.suspended_at is null
+      where p.id = p_user_id and p.role in ('facilitator', 'admin') and p.suspended_at is null
     )
     or not exists (
-      select 1 from public.labs l where l.id = p_lab_id and l.author_id = p_user_id
+      select 1 from public.labs l
+      where l.id = p_lab_id and (
+        l.author_id = p_user_id
+        or exists (select 1 from public.profiles p where p.id = p_user_id and p.role = 'admin')
+      )
     ) then
     raise exception using errcode = '42501', message = 'Invalid facilitator hint request';
   end if;
   if p_hint_id is null then
     insert into public.lab_hints(lab_id, author_id, point_cost, display_order, review_status)
-    values (p_lab_id, p_user_id, p_point_cost, p_display_order, 'draft')
+    values (
+      p_lab_id,
+      coalesce((select l.author_id from public.labs l where l.id = p_lab_id), p_user_id),
+      p_point_cost,
+      p_display_order,
+      'draft'
+    )
     returning id into saved_id;
   else
     update public.lab_hints
     set point_cost = p_point_cost, review_status = 'draft'
-    where id = p_hint_id and lab_id = p_lab_id and author_id = p_user_id
+    where id = p_hint_id and lab_id = p_lab_id and (
+      author_id = p_user_id
+      or exists (select 1 from public.profiles p where p.id = p_user_id and p.role = 'admin')
+    )
     returning id into saved_id;
     if saved_id is null then
       raise exception using errcode = '42501', message = 'Hint is not owned by this facilitator';
@@ -448,7 +504,13 @@ begin
   select not review_required into auto_publish
   from public.content_review_settings where singleton;
   next_status := case when coalesce(auto_publish, false) then 'published' else 'submitted' end;
-  perform set_config('app.content_workflow', 'approved', true);
+  if auto_publish then
+    insert into private.facilitator_publication_authorizations (
+      transaction_id, actor_id, table_name, content_id, content_status, published
+    ) values (
+      txid_current(), owner_id, p_table, p_content_id, 'published', true
+    );
+  end if;
 
   if p_table in ('learning_paths', 'modules', 'lessons', 'labs') then
     execute format('update public.%I set review_status = $1, published = $2 where id = $3 and author_id = $4 and review_status in (''draft'', ''rejected'')', p_table)
@@ -460,6 +522,11 @@ begin
   get diagnostics changed = row_count;
   if changed <> 1 then
     raise exception using errcode = 'P0001', message = 'CONTENT_NOT_SUBMITTABLE';
+  end if;
+  if auto_publish then
+    delete from private.facilitator_publication_authorizations
+    where transaction_id = txid_current() and actor_id = owner_id
+      and table_name = p_table and content_id = p_content_id;
   end if;
   insert into public.admin_audit_log(actor_id, action, entity_type, entity_id)
   values (owner_id, case when auto_publish then 'content_auto_published' else 'content_submitted' end, p_table, p_content_id);
@@ -491,7 +558,6 @@ begin
     or p_feedback is not null and length(p_feedback) > 2000 then
     raise exception using errcode = '22023', message = 'Invalid content review request';
   end if;
-  perform set_config('app.content_workflow', 'approved', true);
   if p_table in ('learning_paths', 'modules', 'lessons', 'labs') then
     execute format('update public.%I set review_status = $1, published = $2 where id = $3 and review_status = ''submitted''', p_table)
       using next_status, p_approve, p_content_id;

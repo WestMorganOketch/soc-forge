@@ -20,6 +20,8 @@
 - **Facilitator content editing:** Content edits after submission reset the item to draft. Questions and hints use server-only RPCs and private storage; edit forms never fetch canonical answers or hint text, requiring new private values when replacing them.
 - **Cohort access:** Enrollment is invite-code based and idempotent. Cohort membership, not facilitator role alone, grants learner reporting access; CSV exports use the same cohort-scoped data.
 - **Facilitator seed account:** Demo facilitator creation is opt-in and requires operator-supplied email/password environment variables; no default credential is seeded.
+- **Content portability:** Admin JSON exports never include answer rules or private hint text. Import requires operators to supply those private values at upload time, stores them only through private server-side hash/encryption functions, imports content unpublished, and requires datasets to be uploaded separately.
+- **Publication authorization:** Facilitator auto-publication uses a transaction-scoped, private-database authorization row rather than a client-settable custom GUC; content triggers require that row, admin authorization, or service role for publishing.
 
 ## Deferred production prerequisites
 

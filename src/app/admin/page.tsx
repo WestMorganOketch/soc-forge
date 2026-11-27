@@ -123,7 +123,7 @@ export default async function AdminPage() {
     <main className="mx-auto min-h-screen max-w-6xl px-5 py-8 sm:px-8">
       <header className="flex items-center justify-between border-b border-forge-line pb-5">
         <Link href="/" className="font-semibold tracking-wide">SOC FORGE <span className="text-xs text-forge-muted">ADMIN</span></Link>
-        <div className="flex items-center gap-4"><Link href="/dashboard" className="text-sm text-forge-muted">Learner view</Link><form action={signOut}><button className="min-h-10 rounded-lg border border-forge-line px-3 text-xs">Sign out</button></form></div>
+        <div className="flex items-center gap-4"><Link href="/admin/content" className="text-sm text-forge-mint">Content manager</Link><Link href="/dashboard" className="text-sm text-forge-muted">Learner view</Link><form action={signOut}><button className="min-h-10 rounded-lg border border-forge-line px-3 text-xs">Sign out</button></form></div>
       </header>
       <section className="py-8">
         <p className="text-xs font-semibold tracking-widest text-forge-mint">ADMINISTRATION</p>

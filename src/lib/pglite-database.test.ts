@@ -13,6 +13,7 @@ const ids = {
   admin: "00000000-0000-4000-8000-000000000305",
   path: "00000000-0000-4000-8000-000000000311",
   otherPath: "00000000-0000-4000-8000-000000000312",
+  ownDraftPath: "00000000-0000-4000-8000-000000000313",
   module: "00000000-0000-4000-8000-000000000321",
   lesson: "00000000-0000-4000-8000-000000000331",
   lab: "00000000-0000-4000-8000-000000000341",
@@ -64,7 +65,7 @@ async function asRole<T extends Record<string, unknown> = Record<string, unknown
   }
 }
 
-async function asRoleAndCommit(
+async function asRoleAndCommit<T extends Record<string, unknown> = Record<string, unknown>>(
   role: "authenticated" | "service_role",
   userId: string,
   query: string,
@@ -76,9 +77,25 @@ async function asRoleAndCommit(
       "select set_config('request.jwt.claim.role', $1, true), set_config('request.jwt.claim.sub', $2, true)",
       [role, userId],
     );
-    const result = await db.query(query);
+    const result = await db.query<T>(query);
     await db.exec("commit");
     return result;
+  } catch (error) {
+    await db.exec("rollback");
+    throw error;
+  }
+}
+
+async function asRoleExec(role: "authenticated" | "service_role", userId: string, sql: string) {
+  await db.exec("begin");
+  try {
+    await db.exec(`set local role ${role}`);
+    await db.query(
+      "select set_config('request.jwt.claim.role', $1, true), set_config('request.jwt.claim.sub', $2, true)",
+      [role, userId],
+    );
+    await db.exec(sql);
+    await db.exec("commit");
   } catch (error) {
     await db.exec("rollback");
     throw error;
@@ -104,7 +121,8 @@ async function seedFixtures() {
       (id, slug, title, description, published, author_id, review_status)
     values
       ('${ids.path}', 'pglite-path', 'PGlite Test Path', 'Synthetic local fixture.', true, '${ids.facilitator}', 'published'),
-      ('${ids.otherPath}', 'pglite-private', 'Other facilitator draft', 'Private fixture.', false, '${ids.otherFacilitator}', 'draft');
+      ('${ids.otherPath}', 'pglite-private', 'Other facilitator draft', 'Private fixture.', false, '${ids.otherFacilitator}', 'draft'),
+      ('${ids.ownDraftPath}', 'pglite-own-draft', 'Own facilitator draft', 'Private fixture.', false, '${ids.facilitator}', 'draft');
     insert into public.modules (id, path_id, slug, title, published, author_id, review_status)
     values ('${ids.module}', '${ids.path}', 'pglite-module', 'PGlite Module', true, '${ids.facilitator}', 'published');
     insert into public.lessons (id, module_id, slug, title, body_markdown, published, author_id, review_status)
@@ -197,6 +215,12 @@ describe("PGlite Supabase migration verification", () => {
       where id = '${ids.otherPath}' returning id
     `);
     expect(deniedEdit.rows).toHaveLength(0);
+    await expect(asRoleExec("authenticated", ids.facilitator, `
+      select set_config('app.content_workflow', 'approved', true);
+      update public.learning_paths
+      set published = true, review_status = 'published'
+      where id = '${ids.ownDraftPath}';
+    `)).rejects.toThrow("Only administrators can publish content");
 
     const adminPaths = await asRole("authenticated", ids.admin, "select id from public.learning_paths");
     expect(adminPaths.rows.map((row) => row.id)).toContain(ids.otherPath);
@@ -233,6 +257,20 @@ describe("PGlite Supabase migration verification", () => {
     expect(stored.rows).toHaveLength(1);
     expect(stored.rows[0]?.answer_hash).not.toContain("CANARY_PRIVATE_ANSWER");
     expect(stored.rows[0]?.encrypted_rule).toBeNull();
+    const adminQuestion = await asRoleAndCommit<{ question_id: string }>("service_role", ids.admin, `
+      select public.save_facilitator_question(
+        '${ids.admin}', '${ids.lab}', null, 'Admin-authored private question?',
+        'exact', 3, '{"answer":"ADMIN_PRIVATE_CANARY"}'::jsonb,
+        'pglite-test-encryption-key-at-least-32-chars'
+      ) as question_id
+    `);
+    const adminQuestionId = adminQuestion.rows[0]?.question_id;
+    expect(adminQuestionId).toBeTruthy();
+    const authorCheck = await db.query<{ author_id: string }>(
+      "select author_id from public.lab_questions where id = $1",
+      [adminQuestionId],
+    );
+    expect(authorCheck.rows[0]?.author_id).toBe(ids.facilitator);
     await expect(asRole("authenticated", ids.learner, "select * from private.answer_keys"))
       .rejects.toThrow();
   });
@@ -276,5 +314,15 @@ describe("PGlite Supabase migration verification", () => {
     });
     await expect(asRole("authenticated", ids.learner, "select * from public.admin_dashboard_metrics()"))
       .rejects.toThrow("Administrator access required");
+    await asRoleAndCommit("authenticated", ids.admin, `
+      update public.learning_paths set title = title || ' reviewed'
+      where id = '${ids.path}'
+    `);
+    const auditEvent = await asRole("authenticated", ids.admin, `
+      select count(*)::int as count from public.admin_audit_log
+      where actor_id = '${ids.admin}' and action = 'content_update'
+        and entity_id = '${ids.path}'
+    `);
+    expect(auditEvent.rows[0]?.count).toBe(1);
   });
 });
