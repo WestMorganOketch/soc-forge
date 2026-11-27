@@ -42,6 +42,7 @@ npm run typecheck
 npm run lint
 npm test -- --run
 npm run build
+npx playwright install chromium
 npm run test:e2e
 ```
 

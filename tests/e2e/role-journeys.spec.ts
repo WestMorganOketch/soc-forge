@@ -27,6 +27,10 @@ async function signIn(page: Page, account: Credentials) {
 }
 
 test("signed-out users are redirected from learner and staff routes", async ({ page }) => {
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+    test.skip(true, "Set local Supabase URL and anon key to test protected-route redirects.");
+    return;
+  }
   for (const route of ["/dashboard", "/facilitator", "/admin", "/paths/soc-foundations"]) {
     await page.goto(route);
     await expect(page).toHaveURL(/\/login/);
