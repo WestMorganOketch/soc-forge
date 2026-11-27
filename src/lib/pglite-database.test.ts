@@ -1,0 +1,264 @@
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { PGlite } from "@electric-sql/pglite";
+import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
+
+const migrationDir = join(process.cwd(), "supabase", "migrations");
+const ids = {
+  learner: "00000000-0000-4000-8000-000000000301",
+  otherLearner: "00000000-0000-4000-8000-000000000302",
+  facilitator: "00000000-0000-4000-8000-000000000303",
+  otherFacilitator: "00000000-0000-4000-8000-000000000304",
+  admin: "00000000-0000-4000-8000-000000000305",
+  path: "00000000-0000-4000-8000-000000000311",
+  otherPath: "00000000-0000-4000-8000-000000000312",
+  module: "00000000-0000-4000-8000-000000000321",
+  lesson: "00000000-0000-4000-8000-000000000331",
+  lab: "00000000-0000-4000-8000-000000000341",
+  question: "00000000-0000-4000-8000-000000000351",
+  cohort: "00000000-0000-4000-8000-000000000361",
+};
+
+const db = new PGlite({ extensions: { pgcrypto } });
+
+async function applyPendingMigrations() {
+  await db.exec(`create table if not exists public.pglite_migration_ledger (
+    filename text primary key,
+    applied_at timestamptz not null default now()
+  )`);
+  const files = (await readdir(migrationDir)).filter((file) => file.endsWith(".sql")).sort();
+  for (const filename of files) {
+    const alreadyApplied = await db.query(
+      "select 1 from public.pglite_migration_ledger where filename = $1",
+      [filename],
+    );
+    if (alreadyApplied.rows.length) continue;
+    await db.exec("begin");
+    try {
+      await db.exec(await readFile(join(migrationDir, filename), "utf8"));
+      await db.query("insert into public.pglite_migration_ledger(filename) values ($1)", [filename]);
+      await db.exec("commit");
+    } catch (error) {
+      await db.exec("rollback");
+      throw new Error(`Migration ${filename} failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+}
+
+async function asRole<T extends Record<string, unknown> = Record<string, unknown>>(
+  role: "authenticated" | "service_role",
+  userId: string,
+  query: string,
+) {
+  await db.exec("begin");
+  try {
+    await db.exec(`set local role ${role}`);
+    await db.query(
+      "select set_config('request.jwt.claim.role', $1, true), set_config('request.jwt.claim.sub', $2, true)",
+      [role, userId],
+    );
+    return await db.query<T>(query);
+  } finally {
+    await db.exec("rollback");
+  }
+}
+
+async function asRoleAndCommit(
+  role: "authenticated" | "service_role",
+  userId: string,
+  query: string,
+) {
+  await db.exec("begin");
+  try {
+    await db.exec(`set local role ${role}`);
+    await db.query(
+      "select set_config('request.jwt.claim.role', $1, true), set_config('request.jwt.claim.sub', $2, true)",
+      [role, userId],
+    );
+    const result = await db.query(query);
+    await db.exec("commit");
+    return result;
+  } catch (error) {
+    await db.exec("rollback");
+    throw error;
+  }
+}
+
+async function seedFixtures() {
+  await db.exec(`
+    insert into auth.users (id, aud, role, email, raw_user_meta_data)
+    values
+      ('${ids.learner}', 'authenticated', 'authenticated', 'learner@local.test', '{"username":"pglite_learner"}'),
+      ('${ids.otherLearner}', 'authenticated', 'authenticated', 'learner2@local.test', '{"username":"pglite_learner2"}'),
+      ('${ids.facilitator}', 'authenticated', 'authenticated', 'facilitator@local.test', '{"username":"pglite_fac"}'),
+      ('${ids.otherFacilitator}', 'authenticated', 'authenticated', 'facilitator2@local.test', '{"username":"pglite_fac2"}'),
+      ('${ids.admin}', 'authenticated', 'authenticated', 'admin@local.test', '{"username":"pglite_admin"}');
+
+    select set_config('request.jwt.claim.role', 'service_role', true);
+    update public.profiles set role = 'facilitator'
+    where id in ('${ids.facilitator}', '${ids.otherFacilitator}');
+    update public.profiles set role = 'admin' where id = '${ids.admin}';
+
+    insert into public.learning_paths
+      (id, slug, title, description, published, author_id, review_status)
+    values
+      ('${ids.path}', 'pglite-path', 'PGlite Test Path', 'Synthetic local fixture.', true, '${ids.facilitator}', 'published'),
+      ('${ids.otherPath}', 'pglite-private', 'Other facilitator draft', 'Private fixture.', false, '${ids.otherFacilitator}', 'draft');
+    insert into public.modules (id, path_id, slug, title, published, author_id, review_status)
+    values ('${ids.module}', '${ids.path}', 'pglite-module', 'PGlite Module', true, '${ids.facilitator}', 'published');
+    insert into public.lessons (id, module_id, slug, title, body_markdown, published, author_id, review_status)
+    values ('${ids.lesson}', '${ids.module}', 'pglite-lesson', 'PGlite Lesson', 'Fixture lesson.', true, '${ids.facilitator}', 'published');
+    insert into public.labs (id, module_id, slug, title, scenario, dataset_path, published, points, author_id, review_status)
+    values ('${ids.lab}', '${ids.module}', 'pglite-lab', 'PGlite Lab', 'Fixture scenario.', 'facilitators/${ids.facilitator}/${ids.lab}/dataset.json', true, 100, '${ids.facilitator}', 'published');
+    insert into public.lab_questions (id, lab_id, prompt, answer_type, author_id, review_status)
+    values ('${ids.question}', '${ids.lab}', 'Which synthetic indicator is present?', 'exact', '${ids.facilitator}', 'published');
+    insert into public.cohorts (id, owner_id, title, invite_code)
+    values ('${ids.cohort}', '${ids.facilitator}', 'PGlite Cohort', 'PGLITECOHORT');
+    insert into public.cohort_members (cohort_id, user_id)
+    values ('${ids.cohort}', '${ids.learner}');
+
+    insert into public.lesson_progress (user_id, lesson_id, completed_at)
+    values ('${ids.learner}', '${ids.lesson}', now()), ('${ids.otherLearner}', '${ids.lesson}', now());
+    insert into public.lab_attempts (user_id, lab_id, question_id, answer_digest, correct)
+    values ('${ids.learner}', '${ids.lab}', '${ids.question}', decode(repeat('00', 32), 'hex'), false);
+    insert into public.lab_solves (user_id, lab_id, points_awarded)
+    values ('${ids.learner}', '${ids.lab}', 100);
+  `);
+}
+
+beforeAll(async () => {
+  await db.exec(`
+    create role anon;
+    create role authenticated;
+    create role service_role bypassrls;
+    create schema auth;
+    create schema storage;
+    create schema extensions;
+    create table auth.users (
+      id uuid primary key,
+      aud text,
+      role text,
+      email text,
+      raw_app_meta_data jsonb not null default '{}',
+      raw_user_meta_data jsonb not null default '{}',
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now()
+    );
+    create table storage.buckets (
+      id text primary key,
+      name text not null,
+      public boolean not null default false,
+      file_size_limit bigint
+    );
+    create table storage.objects (
+      id uuid primary key default gen_random_uuid(),
+      bucket_id text not null,
+      name text not null
+    );
+    create function auth.uid() returns uuid language sql stable
+    as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+    create function auth.role() returns text language sql stable
+    as $$ select nullif(current_setting('request.jwt.claim.role', true), '') $$;
+  `);
+  await applyPendingMigrations();
+  await seedFixtures();
+}, 120_000);
+
+afterAll(async () => {
+  await db.close();
+});
+
+describe("PGlite Supabase migration verification", () => {
+  it("applies every migration once and skips applied files on repeat runs", async () => {
+    const files = (await readdir(migrationDir)).filter((file) => file.endsWith(".sql"));
+    await applyPendingMigrations();
+    const result = await db.query<{ count: number }>("select count(*)::int as count from public.pglite_migration_ledger");
+    expect(result.rows[0]?.count).toBe(files.length);
+    const badges = await db.query<{ count: number }>("select count(*)::int as count from public.badges where slug = 'first-solve'");
+    const badgeCount = await db.query<{ count: number }>("select count(*)::int as count from public.badges");
+    const ranks = await db.query<{ count: number }>("select count(*)::int as count from public.ranks");
+    expect(badges.rows[0]?.count).toBe(1);
+    expect(badgeCount.rows[0]?.count).toBe(3);
+    expect(ranks.rows[0]?.count).toBe(6);
+  });
+
+  it("enforces learner, facilitator, and admin content and cohort RLS", async () => {
+    const learnerPaths = await asRole("authenticated", ids.learner, "select id from public.learning_paths");
+    expect(learnerPaths.rows.map((row) => row.id)).toContain(ids.path);
+    expect(learnerPaths.rows.map((row) => row.id)).not.toContain(ids.otherPath);
+
+    const facilitatorPaths = await asRole("authenticated", ids.facilitator, "select id from public.learning_paths");
+    expect(facilitatorPaths.rows.map((row) => row.id)).toContain(ids.path);
+    expect(facilitatorPaths.rows.map((row) => row.id)).not.toContain(ids.otherPath);
+
+    const deniedEdit = await asRole("authenticated", ids.facilitator, `
+      update public.learning_paths set title = 'Unauthorized'
+      where id = '${ids.otherPath}' returning id
+    `);
+    expect(deniedEdit.rows).toHaveLength(0);
+
+    const adminPaths = await asRole("authenticated", ids.admin, "select id from public.learning_paths");
+    expect(adminPaths.rows.map((row) => row.id)).toContain(ids.otherPath);
+
+    const cohortProgress = await asRole("authenticated", ids.facilitator, `
+      select user_id from public.lesson_progress where user_id = '${ids.learner}'
+    `);
+    const unrelatedProgress = await asRole("authenticated", ids.facilitator, `
+      select user_id from public.lesson_progress where user_id = '${ids.otherLearner}'
+    `);
+    expect(cohortProgress.rows).toHaveLength(1);
+    expect(unrelatedProgress.rows).toHaveLength(0);
+  });
+
+  it("hashes exact answers and keeps answer keys inaccessible to learners", async () => {
+    await asRoleAndCommit("service_role", ids.facilitator, `
+      select public.save_facilitator_question(
+        '${ids.facilitator}',
+        '${ids.lab}',
+        null,
+        'Synthetic test answer?',
+        'exact',
+        2,
+        '{"answer":"CANARY_PRIVATE_ANSWER"}'::jsonb,
+        'pglite-test-encryption-key-at-least-32-chars'
+      )
+    `);
+    const stored = await db.query<{ answer_hash: string; encrypted_rule: string | null }>(`
+      select encode(answer_hash, 'hex') as answer_hash,
+        encode(encrypted_rule, 'hex') as encrypted_rule
+      from private.answer_keys
+      where question_id = (select id from public.lab_questions where prompt = 'Synthetic test answer?')
+    `);
+    expect(stored.rows).toHaveLength(1);
+    expect(stored.rows[0]?.answer_hash).not.toContain("CANARY_PRIVATE_ANSWER");
+    expect(stored.rows[0]?.encrypted_rule).toBeNull();
+    await expect(asRole("authenticated", ids.learner, "select * from private.answer_keys"))
+      .rejects.toThrow();
+  });
+
+  it("awards the first-solve badge, derives rank and streak, and issues a certificate once", async () => {
+    const summary = await asRole("authenticated", ids.learner, "select * from public.get_my_gamification()");
+    expect(summary.rows[0]).toMatchObject({
+      points: 100,
+      rank_slug: "analyst-trainee",
+      rank_title: "Analyst Trainee",
+      current_streak: 1,
+    });
+
+    const badge = await db.query<{ count: number }>(`
+      select count(*)::int as count
+      from public.user_badges ub join public.badges b on b.id = ub.badge_id
+      where ub.user_id = '${ids.learner}' and b.slug = 'first-solve'
+    `);
+    expect(badge.rows[0]?.count).toBe(1);
+
+    const certs = await asRole("authenticated", ids.learner, `
+      select verification_token from public.issue_my_certificate('${ids.path}')
+      union all
+      select verification_token from public.issue_my_certificate('${ids.path}')
+    `);
+    expect(certs.rows).toHaveLength(2);
+    expect(certs.rows[0]?.verification_token).toBe(certs.rows[1]?.verification_token);
+  });
+});

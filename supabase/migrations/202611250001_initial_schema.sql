@@ -87,9 +87,9 @@ create table private.answer_keys (
 alter table private.answer_keys enable row level security;
 
 create or replace function public.store_lab_answer(
-  question_id uuid,
-  answer_rule jsonb,
-  encryption_key text
+  p_question_id uuid,
+  p_answer_rule jsonb,
+  p_encryption_key text
 )
 returns void
 language plpgsql
@@ -97,21 +97,22 @@ security definer
 set search_path = ''
 as $$
 declare
+  target_question_id uuid := p_question_id;
   question_answer_type public.answer_type;
   answer_salt bytea := extensions.gen_random_bytes(16);
   answer_hash bytea;
   encrypted bytea;
   normalized_answer text;
 begin
-  if coalesce(auth.role(), '') <> 'service_role' or length(encryption_key) < 32 then
+  if coalesce(auth.role(), '') <> 'service_role' or length(p_encryption_key) < 32 then
     raise exception 'Not authorized';
   end if;
 
   select q.answer_type into strict question_answer_type
-  from public.lab_questions q where q.id = question_id;
+  from public.lab_questions q where q.id = target_question_id;
 
   if question_answer_type in ('exact', 'case_insensitive') then
-    normalized_answer := answer_rule ->> 'answer';
+    normalized_answer := p_answer_rule ->> 'answer';
     if normalized_answer is null or length(normalized_answer) > 500 then
       raise exception 'Invalid answer rule';
     end if;
@@ -120,23 +121,23 @@ begin
     end if;
     answer_hash := extensions.digest(answer_salt || convert_to(normalized_answer, 'UTF8'), 'sha256');
   elsif question_answer_type = 'regex' then
-    normalized_answer := answer_rule ->> 'pattern';
+    normalized_answer := p_answer_rule ->> 'pattern';
     if normalized_answer is null or length(normalized_answer) > 256 then
       raise exception 'Invalid answer rule';
     end if;
-    encrypted := extensions.pgp_sym_encrypt(normalized_answer, encryption_key);
+    encrypted := extensions.pgp_sym_encrypt(normalized_answer, p_encryption_key);
     answer_hash := extensions.digest(answer_salt, 'sha256');
   else
-    if (answer_rule ->> 'min') is null or (answer_rule ->> 'max') is null
-      or (answer_rule ->> 'min')::numeric > (answer_rule ->> 'max')::numeric then
+    if (p_answer_rule ->> 'min') is null or (p_answer_rule ->> 'max') is null
+      or (p_answer_rule ->> 'min')::numeric > (p_answer_rule ->> 'max')::numeric then
       raise exception 'Invalid numeric range';
     end if;
-    encrypted := extensions.pgp_sym_encrypt(answer_rule::text, encryption_key);
+    encrypted := extensions.pgp_sym_encrypt(p_answer_rule::text, p_encryption_key);
     answer_hash := extensions.digest(answer_salt, 'sha256');
   end if;
 
   insert into private.answer_keys (question_id, salt, answer_hash, encrypted_rule)
-  values (question_id, answer_salt, answer_hash, encrypted)
+  values (target_question_id, answer_salt, answer_hash, encrypted)
   on conflict (question_id) do update
   set salt = excluded.salt,
       answer_hash = excluded.answer_hash,
@@ -147,9 +148,9 @@ revoke all on function public.store_lab_answer(uuid, jsonb, text) from public, a
 grant execute on function public.store_lab_answer(uuid, jsonb, text) to service_role;
 
 create or replace function public.verify_lab_answer(
-  question_id uuid,
-  submitted_answer text,
-  encryption_key text
+  p_question_id uuid,
+  p_submitted_answer text,
+  p_encryption_key text
 )
 returns boolean
 language plpgsql
@@ -166,8 +167,8 @@ declare
   normalized_answer text;
   submitted_number numeric;
 begin
-  if coalesce(auth.role(), '') <> 'service_role' or length(encryption_key) < 32
-    or submitted_answer is null or length(submitted_answer) > 500 then
+  if coalesce(auth.role(), '') <> 'service_role' or length(p_encryption_key) < 32
+    or p_submitted_answer is null or length(p_submitted_answer) > 500 then
     raise exception 'Not authorized or invalid answer';
   end if;
 
@@ -175,24 +176,24 @@ begin
   into strict question_answer_type, stored_salt, stored_hash, encrypted_rule
   from public.lab_questions q
   join private.answer_keys a on a.question_id = q.id
-  where q.id = question_id;
+  where q.id = p_question_id;
 
   if question_answer_type in ('exact', 'case_insensitive') then
-    normalized_answer := submitted_answer;
+    normalized_answer := p_submitted_answer;
     if question_answer_type = 'case_insensitive' then
       normalized_answer := lower(normalized_answer);
     end if;
     return extensions.digest(stored_salt || convert_to(normalized_answer, 'UTF8'), 'sha256') = stored_hash;
   elsif question_answer_type = 'regex' then
-    rule_text := extensions.pgp_sym_decrypt(encrypted_rule, encryption_key);
-    return submitted_answer ~ rule_text;
+    rule_text := extensions.pgp_sym_decrypt(encrypted_rule, p_encryption_key);
+    return p_submitted_answer ~ rule_text;
   end if;
 
-  if submitted_answer !~ '^-?[0-9]{1,24}(\.[0-9]{1,12})?$' then
+  if p_submitted_answer !~ '^-?[0-9]{1,24}(\.[0-9]{1,12})?$' then
     return false;
   end if;
-  submitted_number := submitted_answer::numeric;
-  range_rule := extensions.pgp_sym_decrypt(encrypted_rule, encryption_key)::jsonb;
+  submitted_number := p_submitted_answer::numeric;
+  range_rule := extensions.pgp_sym_decrypt(encrypted_rule, p_encryption_key)::jsonb;
   return submitted_number between (range_rule ->> 'min')::numeric and (range_rule ->> 'max')::numeric;
 end;
 $$;
@@ -817,7 +818,7 @@ create or replace function public.get_leaderboard(
   p_limit integer default 20
 )
 returns table (
-  position bigint,
+  "position" bigint,
   username text,
   points integer,
   labs_solved integer

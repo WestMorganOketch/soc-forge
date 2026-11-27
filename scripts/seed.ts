@@ -207,9 +207,9 @@ for (const questionSeed of questionSeeds) {
   );
   await ensureOk(
     supabase.rpc("store_lab_answer", {
-      question_id: savedQuestion.id,
-      answer_rule: answer,
-      encryption_key: encryptionKey,
+      p_question_id: savedQuestion.id,
+      p_answer_rule: answer,
+      p_encryption_key: encryptionKey,
     }),
     "Could not store a salted/encrypted answer key",
   );

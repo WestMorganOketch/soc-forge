@@ -719,8 +719,10 @@ drop policy "Staff delete datasets" on storage.objects;
 create policy "Paths published or owned"
 on public.learning_paths for select to authenticated
 using (
-  (published and (select public.has_role('facilitator'::public.member_role)))
-  or (published and exists(select 1 from public.profiles where id = (select auth.uid()) and role = 'learner'))
+  (published and (
+    (select public.has_role('learner'::public.member_role))
+    or (select public.has_role('facilitator'::public.member_role))
+  ))
   or author_id = (select auth.uid())
   or (select public.has_role('admin'::public.member_role))
 );

@@ -19,6 +19,8 @@ npm run db:test
 
 `db:reset` applies all committed migrations to the local database. `db:test` runs the pgTAP assertions under `supabase/tests/database/`. They cover rank derivation, badge awards, UTC activity tracking, certificate eligibility/idempotence, public verification data, leaderboard totals, facilitator ownership, and cohort-only learner reporting.
 
+Run `npm test` for the no-Docker PGlite verification suite. It applies every SQL migration in filename order to an in-process PostgreSQL WASM database, tracks applied filenames so repeat runs do not reapply DDL, verifies the migration-seeded rank and badge catalogs, exercises learner/facilitator/admin RLS boundaries, and tests private answer storage plus gamification and certificates. PGlite does not emulate Supabase Auth or Storage: the suite creates minimal `auth.users`, `auth.uid()`, `auth.role()`, `storage.buckets`, and `storage.objects` shims and loads the real `pgcrypto` PGlite extension. It does execute the actual PostgreSQL migrations and RLS policies. The retained pgTAP tests remain available for the full Supabase local stack/CI.
+
 To run the Next.js app against local Supabase, run `npx --yes supabase status -o env` and copy the local API URL, anon key and service-role key into `.env.local` as `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY`. Add independent random values of at least 32 characters for `ANSWER_ENCRYPTION_KEY`, `ANSWER_DIGEST_KEY` and `AUTOMATION_WEBHOOK_SECRET`, and set `NEXT_PUBLIC_SITE_URL=http://localhost:3000`. Never commit `.env.local`.
 
 Run `npm run seed` after populating `.env.local` to seed the example content and the idempotent badge catalog.
