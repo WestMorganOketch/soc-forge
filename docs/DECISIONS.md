@@ -23,6 +23,7 @@
 - **Content portability:** Admin JSON exports never include answer rules or private hint text. Import requires operators to supply those private values at upload time, stores them only through private server-side hash/encryption functions, imports content unpublished, and requires datasets to be uploaded separately.
 - **Publication authorization:** Facilitator auto-publication uses a transaction-scoped, private-database authorization row rather than a client-settable custom GUC; content triggers require that row, admin authorization, or service role for publishing.
 - **Account deactivation:** Admin deactivation timestamps `profiles.suspended_at` and preserves the account's role and Supabase Auth identity for auditability and later reactivation. Administrator accounts are excluded from this control.
+- **Automation delivery:** Notifications are committed to a database outbox alongside their source events. n8n claims with leases, retries failures up to five times and acknowledges delivery; scheduled reminders and digests use unique dedupe keys. n8n never receives answer material.
 
 ## Deferred production prerequisites
 

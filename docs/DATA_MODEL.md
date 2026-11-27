@@ -26,6 +26,7 @@ All tables use UUID primary keys and UTC timestamps. Enable RLS on every applica
 - `cohort_assignments`: exactly one path, module or lab target, optional deadline, unique target per cohort.
 - `cohort_announcements`: facilitator-authored notice visible only to cohort members, the owner and admins.
 - `facilitator_content_requests`: request against the facilitator's own lab, visible to its author and admins.
+- `automation_outbox`: transactional email events for signup and content moderation, plus idempotently enqueued assignment reminders and weekly cohort digests. Only service-role functions can claim/ack events; private recipient emails are resolved at claim time from Auth.
 - Cohort reporting joins membership to learner progress, attempts and solves under RLS; facilitator access never grants access to non-cohort learners.
 - `content_review_settings`: singleton review-required/auto-publish policy, configurable by admins. Every submission, approval, rejection and account change is audited.
 

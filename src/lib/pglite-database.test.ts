@@ -412,4 +412,96 @@ describe("PGlite Supabase migration verification", () => {
     );
     expect(submitted.rows[0]?.submit_facilitator_content).toBe("published");
   });
+
+  it("queues welcome and moderation notifications for the service dispatcher", async () => {
+    const welcomeEvents = await db.query<{ count: number }>(`
+      select count(*)::int as count from public.automation_outbox where event_type = 'welcome'
+    `);
+    expect(welcomeEvents.rows[0]?.count).toBe(5);
+
+    await expect(asRoleAndCommit("authenticated", ids.learner, `
+      select * from public.claim_automation_events(10)
+    `)).rejects.toThrow("permission denied for function claim_automation_events");
+    const claimed = await asRoleAndCommit<{
+      event_id: string;
+      event_type: string;
+      recipient_email: string;
+      attempts: number;
+    }>("service_role", ids.admin, "select * from public.claim_automation_events(100)");
+    expect(claimed.rows.map((row) => row.event_type)).toContain("facilitator_content_submitted");
+    expect(claimed.rows.map((row) => row.event_type)).toContain("facilitator_content_approved");
+    expect(claimed.rows.some((row) =>
+      row.event_type === "welcome" && row.recipient_email === "learner@local.test",
+    )).toBe(true);
+
+    const first = claimed.rows[0];
+    expect(first).toBeDefined();
+    await asRoleAndCommit("service_role", ids.admin, `
+      select public.complete_automation_event('${first?.event_id}', false, 'SMTP unavailable')
+    `);
+    const retry = await asRoleAndCommit<{ event_id: string; attempts: number }>(
+      "service_role",
+      ids.admin,
+      "select * from public.claim_automation_events(100)",
+    );
+    expect(retry.rows).toContainEqual(expect.objectContaining({
+      event_id: first?.event_id,
+      attempts: (first?.attempts ?? 0) + 1,
+    }));
+    await asRoleAndCommit("service_role", ids.admin, `
+      select public.complete_automation_event('${first?.event_id}', true, null)
+    `);
+    const delivered = await db.query<{ status: string }>(
+      "select status from public.automation_outbox where id = $1",
+      [first?.event_id],
+    );
+    expect(delivered.rows[0]?.status).toBe("delivered");
+  });
+
+  it("queues idempotent deadline reminders and weekly cohort digests", async () => {
+    const assignmentId = "00000000-0000-4000-8000-000000000371";
+    await asPrivilegedClaimExec(ids.admin, `
+      insert into public.cohort_assignments(id, cohort_id, lab_id, due_at)
+      values ('${assignmentId}', '${ids.cohort}', '${ids.lab}', now() + interval '12 hours');
+    `);
+    const reminders = await asRoleAndCommit<{ enqueue_assignment_deadline_reminders: number }>(
+      "service_role",
+      ids.admin,
+      "select public.enqueue_assignment_deadline_reminders(interval '24 hours')",
+    );
+    expect(reminders.rows[0]?.enqueue_assignment_deadline_reminders).toBe(1);
+    const remindersAgain = await asRoleAndCommit<{ enqueue_assignment_deadline_reminders: number }>(
+      "service_role",
+      ids.admin,
+      "select public.enqueue_assignment_deadline_reminders(interval '24 hours')",
+    );
+    expect(remindersAgain.rows[0]?.enqueue_assignment_deadline_reminders).toBe(0);
+
+    const weekStart = await db.query<{ date: string }>(
+      "select date_trunc('week', now() at time zone 'UTC')::date::text as date",
+    );
+    const week = weekStart.rows[0]?.date;
+    const digests = await asRoleAndCommit<{ enqueue_weekly_cohort_digests: number }>(
+      "service_role",
+      ids.admin,
+      `select public.enqueue_weekly_cohort_digests('${week}')`,
+    );
+    expect(digests.rows[0]?.enqueue_weekly_cohort_digests).toBe(1);
+    const digest = await db.query<{ payload: { member_count: number; completed_lessons: number; lab_attempts: number; lab_solves: number } }>(`
+      select payload from public.automation_outbox
+      where event_type = 'weekly_cohort_digest' and payload ->> 'cohort_id' = '${ids.cohort}'
+    `);
+    expect(digest.rows[0]?.payload).toMatchObject({
+      member_count: 1,
+      completed_lessons: 1,
+      lab_attempts: 1,
+      lab_solves: 1,
+    });
+    const digestsAgain = await asRoleAndCommit<{ enqueue_weekly_cohort_digests: number }>(
+      "service_role",
+      ids.admin,
+      `select public.enqueue_weekly_cohort_digests('${week}')`,
+    );
+    expect(digestsAgain.rows[0]?.enqueue_weekly_cohort_digests).toBe(0);
+  });
 });
