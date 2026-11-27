@@ -24,6 +24,7 @@
 - **Publication authorization:** Facilitator auto-publication uses a transaction-scoped, private-database authorization row rather than a client-settable custom GUC; content triggers require that row, admin authorization, or service role for publishing.
 - **Account deactivation:** Admin deactivation timestamps `profiles.suspended_at` and preserves the account's role and Supabase Auth identity for auditability and later reactivation. Administrator accounts are excluded from this control.
 - **Automation delivery:** Notifications are committed to a database outbox alongside their source events. n8n claims with leases, retries failures up to five times and acknowledges delivery; scheduled reminders and digests use unique dedupe keys. n8n never receives answer material.
+- **Next.js PostCSS security override:** Next.js 15.5.29 pins vulnerable PostCSS 8.4.31, while its declared APIs remain compatible with patched PostCSS 8.5.34. Override only Next.js's nested PostCSS dependency rather than forcing a breaking Next.js 16 upgrade; recheck `npm audit` and production build after updates.
 
 ## Deferred production prerequisites
 

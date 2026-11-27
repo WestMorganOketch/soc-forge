@@ -219,6 +219,20 @@ describe("PGlite Supabase migration verification", () => {
     expect(ranks.rows[0]?.count).toBe(6);
   });
 
+  it("enables row-level security on every application table", async () => {
+    const result = await db.query<{ schema_name: string; table_name: string }>(`
+      select n.nspname as schema_name, c.relname as table_name
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname in ('public', 'private')
+        and c.relkind = 'r'
+        and c.relname <> 'pglite_migration_ledger'
+        and not c.relrowsecurity
+      order by n.nspname, c.relname
+    `);
+    expect(result.rows).toEqual([]);
+  });
+
   it("enforces learner, facilitator, and admin content and cohort RLS", async () => {
     const learnerPaths = await asRole("authenticated", ids.learner, "select id from public.learning_paths");
     expect(learnerPaths.rows.map((row) => row.id)).toContain(ids.path);
