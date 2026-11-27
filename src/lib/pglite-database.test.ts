@@ -261,4 +261,20 @@ describe("PGlite Supabase migration verification", () => {
     expect(certs.rows).toHaveLength(2);
     expect(certs.rows[0]?.verification_token).toBe(certs.rows[1]?.verification_token);
   });
+
+  it("allows administrators, but not learners, to read aggregate analytics", async () => {
+    const adminMetrics = await asRole("authenticated", ids.admin, "select * from public.admin_dashboard_metrics()");
+    expect(adminMetrics.rows[0]).toMatchObject({
+      total_users: 5,
+      active_facilitators: 2,
+      published_paths: 1,
+      published_lessons: 1,
+      published_labs: 1,
+      completed_lessons: 2,
+      lab_attempts: 1,
+      lab_solves: 1,
+    });
+    await expect(asRole("authenticated", ids.learner, "select * from public.admin_dashboard_metrics()"))
+      .rejects.toThrow("Administrator access required");
+  });
 });

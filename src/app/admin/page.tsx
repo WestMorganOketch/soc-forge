@@ -36,6 +36,16 @@ const auditSchema = z.array(z.object({
   metadata: z.record(z.string(), z.unknown()),
   created_at: z.string(),
 }));
+const metricsSchema = z.array(z.object({
+  total_users: z.number().int().nonnegative(),
+  active_facilitators: z.number().int().nonnegative(),
+  published_paths: z.number().int().nonnegative(),
+  published_lessons: z.number().int().nonnegative(),
+  published_labs: z.number().int().nonnegative(),
+  completed_lessons: z.number().int().nonnegative(),
+  lab_attempts: z.number().int().nonnegative(),
+  lab_solves: z.number().int().nonnegative(),
+}));
 
 export default async function AdminPage() {
   const supabase = await createClient();
@@ -60,6 +70,7 @@ export default async function AdminPage() {
     { data: questions, error: questionsError },
     { data: hints, error: hintsError },
     { data: solutions, error: solutionsError },
+    { data: metricsData, error: metricsError },
   ] = await Promise.all([
     supabase.rpc("admin_pending_content"),
     supabase.rpc("admin_list_facilitator_accounts"),
@@ -73,6 +84,7 @@ export default async function AdminPage() {
     supabase.from("lab_questions").select("id,prompt,author_id,review_status").not("author_id", "is", null),
     supabase.from("lab_hints").select("id,display_order,author_id,review_status").not("author_id", "is", null),
     supabase.from("lab_solutions").select("id,lab_id,author_id,review_status").not("author_id", "is", null),
+    supabase.rpc("admin_dashboard_metrics"),
   ]);
   if (pendingError) throw new Error(`Could not load pending reviews: ${pendingError.message}`);
   if (accountsError) throw new Error(`Could not load facilitator accounts: ${accountsError.message}`);
@@ -86,6 +98,7 @@ export default async function AdminPage() {
   if (questionsError) throw new Error(`Could not load facilitator questions: ${questionsError.message}`);
   if (hintsError) throw new Error(`Could not load facilitator hints: ${hintsError.message}`);
   if (solutionsError) throw new Error(`Could not load facilitator solutions: ${solutionsError.message}`);
+  if (metricsError) throw new Error(`Could not load platform analytics: ${metricsError.message}`);
   const pending = pendingSchema.parse(pendingData);
   const accounts = accountSchema.parse(accountsData);
   const facilitatorContent = [
@@ -103,6 +116,8 @@ export default async function AdminPage() {
     : { data: [], error: null };
   if (authorsError) throw new Error(`Could not load facilitator names: ${authorsError.message}`);
   const audit = auditSchema.parse(auditData);
+  const [metrics] = metricsSchema.parse(metricsData);
+  if (!metrics) throw new Error("Analytics service returned no summary.");
 
   return (
     <main className="mx-auto min-h-screen max-w-6xl px-5 py-8 sm:px-8">
@@ -124,6 +139,27 @@ export default async function AdminPage() {
             <button className="min-h-10 rounded bg-forge-mint px-3 text-sm font-semibold text-forge-base">Save</button>
           </form>
         </div>
+      </section>
+
+      <section className="mb-10" aria-labelledby="analytics-title">
+        <h2 id="analytics-title" className="text-xl font-semibold">Platform analytics</h2>
+        <dl className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {[
+            ["Users", metrics.total_users],
+            ["Active facilitators", metrics.active_facilitators],
+            ["Published paths", metrics.published_paths],
+            ["Published lessons", metrics.published_lessons],
+            ["Published labs", metrics.published_labs],
+            ["Lesson completions", metrics.completed_lessons],
+            ["Lab attempts", metrics.lab_attempts],
+            ["Lab solves", metrics.lab_solves],
+          ].map(([label, value]) => (
+            <div key={label} className="rounded-xl border border-forge-line bg-forge-panel p-4">
+              <dt className="text-xs text-forge-muted">{label}</dt>
+              <dd className="mt-2 text-2xl font-semibold text-forge-mint">{value}</dd>
+            </div>
+          ))}
+        </dl>
       </section>
 
       <section className="grid gap-8 xl:grid-cols-2">
