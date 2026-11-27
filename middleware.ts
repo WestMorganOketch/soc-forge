@@ -1,11 +1,17 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { myProfileSchema } from "@/lib/schemas/profile";
+import { isProtectedPath, roleCanAccessPath } from "@/lib/route-access";
 
 export async function middleware(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !anonKey) return NextResponse.next({ request });
+  const protectedPath = isProtectedPath(request.nextUrl.pathname);
+  if (!url || !anonKey) {
+    return protectedPath
+      ? NextResponse.redirect(new URL("/login?error=configuration", request.url))
+      : NextResponse.next({ request });
+  }
 
   let response = NextResponse.next({ request });
   const supabase = createServerClient(url, anonKey, {
@@ -21,10 +27,7 @@ export async function middleware(request: NextRequest) {
 
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError) throw new Error(`Could not verify session: ${authError.message}`);
-  const isAdminPage = request.nextUrl.pathname.startsWith("/admin");
-  const isDashboardPage = request.nextUrl.pathname.startsWith("/dashboard");
-  const isLearningPage = request.nextUrl.pathname.startsWith("/paths");
-  const isProtectedPage = isAdminPage || isDashboardPage || isLearningPage;
+  const isProtectedPage = protectedPath;
 
   if (isProtectedPage && !user) {
     const loginUrl = new URL("/login", request.url);
@@ -38,7 +41,7 @@ export async function middleware(request: NextRequest) {
     const profile = myProfileSchema.nullable().parse(profileData);
     if (!profile) return NextResponse.redirect(new URL("/login?error=profile", request.url));
     if (profile?.suspended_at) return NextResponse.redirect(new URL("/login?error=suspended", request.url));
-    if (isAdminPage && profile?.role !== "admin") {
+    if (!roleCanAccessPath(request.nextUrl.pathname, profile.role)) {
       return NextResponse.redirect(new URL("/dashboard?error=forbidden", request.url));
     }
   }
@@ -47,5 +50,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/dashboard/:path*", "/admin/:path*", "/paths/:path*"],
+  matcher: ["/dashboard/:path*", "/admin/:path*", "/facilitator/:path*", "/paths/:path*"],
 };

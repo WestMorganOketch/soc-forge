@@ -6,6 +6,7 @@ SOC Forge is a browser-first security operations learning platform. Its identity
 
 - **Web:** Next.js App Router, TypeScript, Tailwind CSS. Server Components render course content; Server Actions or route handlers own mutations.
 - **Identity and data:** Supabase Auth and Postgres. Content, progress, attempts, moderation and audit data are protected by row-level security. Supabase Storage holds published synthetic datasets and generated certificates.
+- **Portals:** Admin, facilitator and learner are distinct roles. Middleware protects `/admin` and `/facilitator`; server actions verify roles independently, and Postgres RLS/ownership triggers enforce content and cohort boundaries.
 - **Labs:** Static, synthetic datasets are downloaded to the browser. A sandboxed simulated shell and browser-only parsers provide the exercise tools; no learner-specific VM is hosted. Heavy labs are optional local Docker Compose projects.
 - **Verification:** Answers are normalized and salted/peppered hashes are compared server-side. User-specific flags are derived using a server secret. Secrets and canonical answers never enter browser bundles or API responses.
 - **Automation:** A self-hosted n8n Docker Compose service consumes signed, rate-limited webhooks. Workflow credentials are configured locally and are not committed.
@@ -24,7 +25,8 @@ SOC Forge is a browser-first security operations learning platform. Its identity
 - Signup -> Supabase Auth -> profile trigger/handler -> signed onboarding event -> n8n welcome workflow.
 - Lesson completion -> authenticated server mutation -> RLS-protected progress row -> dashboard aggregation.
 - Lab answer -> authenticated server action -> per-user rate limit -> server-only answer check -> append attempt -> award points once -> signed solve event.
-- Course publishing -> instructor/admin mutation -> audit event -> signed announcement event.
+- Facilitator submissions -> review-required queue or configured auto-publish -> administrator decision and audit event.
+- Cohort join -> invite-code RPC -> member-scoped announcements and assignments; cohort reports are constrained to the facilitator's own cohort roster.
 
 ## Quality and operations
 

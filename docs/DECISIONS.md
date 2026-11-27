@@ -16,6 +16,9 @@
 - **Certificate privacy:** Each user/path pair has one random, non-guessable verification token. Public verification discloses only the learner's public username, published path title, and issue date; the PDF is generated server-side.
 - **Local database verification:** Use the Supabase CLI local stack (`supabase start`, `supabase db reset`, `supabase test db`) as the supported migration and database-test path. It requires Docker but no cloud project or credentials.
 - **Facilitator authorization:** Facilitators own their authored content; review/publish transitions are admin-controlled when review is required. Cohort queries always constrain both facilitator ownership and membership. Learner role remains the default and cannot self-promote.
+- **Facilitator content editing:** Content edits after submission reset the item to draft. Questions and hints use server-only RPCs and private storage; edit forms never fetch canonical answers or hint text, requiring new private values when replacing them.
+- **Cohort access:** Enrollment is invite-code based and idempotent. Cohort membership, not facilitator role alone, grants learner reporting access; CSV exports use the same cohort-scoped data.
+- **Facilitator seed account:** Demo facilitator creation is opt-in and requires operator-supplied email/password environment variables; no default credential is seeded.
 
 ## Deferred production prerequisites
 

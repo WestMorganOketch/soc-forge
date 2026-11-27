@@ -10,6 +10,8 @@ config({ path: join(root, ".env.local"), override: true });
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const encryptionKey = process.env.ANSWER_ENCRYPTION_KEY;
+const demoFacilitatorEmail = process.env.DEMO_FACILITATOR_EMAIL;
+const demoFacilitatorPassword = process.env.DEMO_FACILITATOR_PASSWORD;
 
 if (!url || !serviceRoleKey || !encryptionKey || encryptionKey.length < 32) {
   throw new Error(
@@ -244,6 +246,45 @@ for (const hintSeed of hintSeeds) {
   );
 }
 
+if (Boolean(demoFacilitatorEmail) !== Boolean(demoFacilitatorPassword)) {
+  throw new Error("Set both DEMO_FACILITATOR_EMAIL and DEMO_FACILITATOR_PASSWORD to seed the demo facilitator.");
+}
+if (demoFacilitatorEmail && demoFacilitatorPassword) {
+  if (demoFacilitatorPassword.length < 12) {
+    throw new Error("DEMO_FACILITATOR_PASSWORD must be at least 12 characters.");
+  }
+  const { data: usersData, error: usersError } = await supabase.auth.admin.listUsers({ page: 1, perPage: 1000 });
+  if (usersError) throw new Error(`Could not check demo facilitator account: ${usersError.message}`);
+  const existingUser = usersData.users.find((candidate) =>
+    candidate.email?.toLowerCase() === demoFacilitatorEmail.toLowerCase(),
+  );
+  const facilitatorResult = existingUser
+    ? await supabase.auth.admin.updateUserById(existingUser.id, {
+        password: demoFacilitatorPassword,
+        user_metadata: { username: "demo_facilitator", display_name: "Demo Facilitator" },
+      })
+    : await supabase.auth.admin.createUser({
+        email: demoFacilitatorEmail,
+        password: demoFacilitatorPassword,
+        email_confirm: true,
+        user_metadata: { username: "demo_facilitator", display_name: "Demo Facilitator" },
+      });
+  if (facilitatorResult.error) {
+    throw new Error(`Could not ${existingUser ? "update" : "create"} demo facilitator: ${facilitatorResult.error.message}`);
+  }
+  const facilitatorUser = facilitatorResult.data.user;
+  assertPresent(facilitatorUser, "Could not provision demo facilitator");
+  await ensureOk(
+    supabase.from("profiles").update({
+      username: "demo_facilitator",
+      display_name: "Demo Facilitator",
+      role: "facilitator",
+      suspended_at: null,
+    }).eq("id", facilitatorUser.id),
+    "Could not assign facilitator role",
+  );
+}
+
 await ensureOk(
   supabase.from("lab_solutions").upsert({
     lab_id: lab.id,
@@ -285,4 +326,4 @@ await ensureOk(
   "Could not seed gamification badges",
 );
 
-console.info("Seeded two paths, a starter lesson and lab, and the gamification badges.");
+console.info("Seeded the starter content and gamification badges.");

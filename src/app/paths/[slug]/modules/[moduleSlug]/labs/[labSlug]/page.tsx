@@ -84,7 +84,7 @@ export default async function LabPage({
 
   const solved = Boolean(solves);
   const solvedQuestions = new Set((correctAttempts ?? []).map((attempt) => attempt.question_id));
-  const isStaff = profile.role === "admin" || profile.role === "instructor";
+  const isStaff = profile.role === "admin";
   let solutionMarkdown: string | null = null;
   if (solved || isStaff) {
     const { data: solution, error: solutionError } = await supabase

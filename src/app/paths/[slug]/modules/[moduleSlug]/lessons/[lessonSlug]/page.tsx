@@ -6,6 +6,8 @@ import remarkGfm from "remark-gfm";
 import { CheckCircle2, Clock3 } from "lucide-react";
 import { markLessonComplete } from "@/app/actions/progress";
 import { createClient } from "@/lib/supabase/server";
+import { myProfileSchema } from "@/lib/schemas/profile";
+import { LessonTimeTracker } from "@/components/learner/lesson-time-tracker";
 
 export const dynamic = "force-dynamic";
 
@@ -57,6 +59,9 @@ export default async function LessonPage({
     .eq("lesson_id", lesson.id)
     .maybeSingle();
   if (progressError) throw new Error(`Could not load lesson progress: ${progressError.message}`);
+  const { data: profileData, error: profileError } = await supabase.rpc("get_my_profile").single();
+  if (profileError) throw new Error(`Could not load learner role: ${profileError.message}`);
+  const profile = myProfileSchema.parse(profileData);
 
   const basePath = `/paths/${path.slug}`;
   return (
@@ -75,6 +80,7 @@ export default async function LessonPage({
           <Clock3 size={15} aria-hidden="true" /> {lesson.estimated_minutes} min
         </p>
       </header>
+      {profile.role === "learner" && <LessonTimeTracker lessonId={lesson.id} />}
 
       <article className="lesson-content py-8">
         <ReactMarkdown

@@ -17,10 +17,11 @@ npm run db:reset
 npm run db:test
 ```
 
-`db:reset` applies all committed migrations to the local database. `db:test` runs the pgTAP assertions under `supabase/tests/database/`. They cover rank derivation, badge awards, UTC activity tracking, certificate eligibility/idempotence, public verification data and leaderboard totals.
+`db:reset` applies all committed migrations to the local database. `db:test` runs the pgTAP assertions under `supabase/tests/database/`. They cover rank derivation, badge awards, UTC activity tracking, certificate eligibility/idempotence, public verification data, leaderboard totals, facilitator ownership, and cohort-only learner reporting.
 
 To run the Next.js app against local Supabase, run `npx --yes supabase status -o env` and copy the local API URL, anon key and service-role key into `.env.local` as `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY`. Add independent random values of at least 32 characters for `ANSWER_ENCRYPTION_KEY`, `ANSWER_DIGEST_KEY` and `AUTOMATION_WEBHOOK_SECRET`, and set `NEXT_PUBLIC_SITE_URL=http://localhost:3000`. Never commit `.env.local`.
 
 Run `npm run seed` after populating `.env.local` to seed the example content and the idempotent badge catalog.
+To provision a demo facilitator at the same time, also set `DEMO_FACILITATOR_EMAIL` and a private `DEMO_FACILITATOR_PASSWORD` of at least 12 characters. The seed script will not create a known/default password.
 
 Stop the local stack with `npm run db:stop`.

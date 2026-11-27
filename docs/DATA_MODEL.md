@@ -17,6 +17,17 @@ All tables use UUID primary keys and UTC timestamps. Enable RLS on every applica
 - `lab_questions`: lab, prompt, answer type, points and ordering. Salted hashes and encrypted regex/range rules live in the inaccessible `private.answer_keys` schema.
 - `lab_hints`: published hint metadata and point cost; hint text is stored separately in `private.lab_hint_content` and revealed only by the atomic, point-checking unlock function.
 - `lesson_quizzes`: lesson, ordered question/options and server-only correct-answer material.
+- Facilitator-authored rows in `learning_paths`, `modules`, `lessons`, `labs`, `lab_questions`, `lab_hints` and `lab_solutions` carry `author_id` plus `review_status` (`draft`, `submitted`, `published`, `rejected`). Parent ownership is checked by database triggers; changing submitted content returns it to draft. Private answer and hint content stays in the server-only storage tables, not these editor queries.
+
+## Facilitator cohorts
+
+- `cohorts`: facilitator owner, active state and a unique invite code.
+- `cohort_members`: learner enrollment, unique per cohort/user; enrollment uses a validated invite RPC.
+- `cohort_assignments`: exactly one path, module or lab target, optional deadline, unique target per cohort.
+- `cohort_announcements`: facilitator-authored notice visible only to cohort members, the owner and admins.
+- `facilitator_content_requests`: request against the facilitator's own lab, visible to its author and admins.
+- Cohort reporting joins membership to learner progress, attempts and solves under RLS; facilitator access never grants access to non-cohort learners.
+- `content_review_settings`: singleton review-required/auto-publish policy, configurable by admins. Every submission, approval, rejection and account change is audited.
 
 ## Learner activity
 
