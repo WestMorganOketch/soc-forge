@@ -18,6 +18,7 @@ const ids = {
   lesson: "00000000-0000-4000-8000-000000000331",
   lab: "00000000-0000-4000-8000-000000000341",
   question: "00000000-0000-4000-8000-000000000351",
+  solution: "00000000-0000-4000-8000-000000000352",
   cohort: "00000000-0000-4000-8000-000000000361",
 };
 
@@ -102,6 +103,21 @@ async function asRoleExec(role: "authenticated" | "service_role", userId: string
   }
 }
 
+async function asPrivilegedClaimExec(userId: string, sql: string) {
+  await db.exec("begin");
+  try {
+    await db.query(
+      "select set_config('request.jwt.claim.role', 'service_role', true), set_config('request.jwt.claim.sub', $1, true)",
+      [userId],
+    );
+    await db.exec(sql);
+    await db.exec("commit");
+  } catch (error) {
+    await db.exec("rollback");
+    throw error;
+  }
+}
+
 async function seedFixtures() {
   await db.exec(`
     insert into auth.users (id, aud, role, email, raw_user_meta_data)
@@ -131,6 +147,8 @@ async function seedFixtures() {
     values ('${ids.lab}', '${ids.module}', 'pglite-lab', 'PGlite Lab', 'Fixture scenario.', 'facilitators/${ids.facilitator}/${ids.lab}/dataset.json', true, 100, '${ids.facilitator}', 'published');
     insert into public.lab_questions (id, lab_id, prompt, answer_type, author_id, review_status)
     values ('${ids.question}', '${ids.lab}', 'Which synthetic indicator is present?', 'exact', '${ids.facilitator}', 'published');
+    insert into public.lab_solutions (id, lab_id, solution_markdown, author_id, review_status)
+    values ('${ids.solution}', '${ids.lab}', 'Private draft solution.', '${ids.facilitator}', 'draft');
     insert into public.cohorts (id, owner_id, title, invite_code)
     values ('${ids.cohort}', '${ids.facilitator}', 'PGlite Cohort', 'PGLITECOHORT');
     insert into public.cohort_members (cohort_id, user_id)
@@ -351,5 +369,47 @@ describe("PGlite Supabase migration verification", () => {
     await expect(asRoleAndCommit("authenticated", ids.admin, `
       select public.admin_set_account_active('${ids.admin}', false)
     `)).rejects.toThrow("Administrator accounts cannot be deactivated here");
+  });
+
+  it("supports solution draft submission and administrator review by stable content ID", async () => {
+    const submitted = await asRoleAndCommit<{ submit_facilitator_content: string }>(
+      "authenticated",
+      ids.facilitator,
+      `select public.submit_facilitator_content('lab_solutions', '${ids.solution}')`,
+    );
+    expect(submitted.rows[0]?.submit_facilitator_content).toBe("submitted");
+
+    const pending = await asRole("authenticated", ids.admin, "select * from public.admin_pending_content()");
+    expect(pending.rows).toContainEqual(expect.objectContaining({
+      content_id: ids.solution,
+      table_name: "lab_solutions",
+      title: "Solution",
+    }));
+
+    const reviewed = await asRoleAndCommit<{ review_facilitator_content: string }>(
+      "authenticated",
+      ids.admin,
+      `select public.review_facilitator_content('lab_solutions', '${ids.solution}', true, null)`,
+    );
+    expect(reviewed.rows[0]?.review_facilitator_content).toBe("published");
+  });
+
+  it("supports auto-publishing a solution without a published column", async () => {
+    await asPrivilegedClaimExec(ids.facilitator, `
+      update public.lab_solutions set review_status = 'draft' where id = '${ids.solution}';
+      update public.content_review_settings set review_required = false where singleton;
+    `);
+    const roleCheck = await asRole<{ has_role: boolean }>(
+      "authenticated",
+      ids.facilitator,
+      "select public.has_role('facilitator'::public.member_role) as has_role",
+    );
+    expect(roleCheck.rows[0]?.has_role).toBe(true);
+    const submitted = await asRoleAndCommit<{ submit_facilitator_content: string }>(
+      "authenticated",
+      ids.facilitator,
+      `select public.submit_facilitator_content('lab_solutions', '${ids.solution}')`,
+    );
+    expect(submitted.rows[0]?.submit_facilitator_content).toBe("published");
   });
 });

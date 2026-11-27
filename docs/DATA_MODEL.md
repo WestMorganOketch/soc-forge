@@ -13,7 +13,7 @@ All tables use UUID primary keys and UTC timestamps. Enable RLS on every applica
 - `modules`: path, slug, title, summary, display order, published state.
 - `lessons`: module, slug, title, markdown body, duration, display order, published state.
 - `labs`: module, slug, title, scenario/briefing, objectives, dataset storage path, difficulty, estimated minutes, tags, ATT&CK identifiers, points and published state.
-- `lab_solutions`: separate solution markdown, visible only after that learner solves the lab or to authorized staff.
+- `lab_solutions`: separate solution markdown, with stable UUID content ID and unique lab ID, visible only after that learner solves the lab or to authorized staff.
 - `lab_questions`: lab, prompt, answer type, points and ordering. Salted hashes and encrypted regex/range rules live in the inaccessible `private.answer_keys` schema.
 - `lab_hints`: published hint metadata and point cost; hint text is stored separately in `private.lab_hint_content` and revealed only by the atomic, point-checking unlock function.
 - `lesson_quizzes`: lesson, ordered question/options and server-only correct-answer material.
