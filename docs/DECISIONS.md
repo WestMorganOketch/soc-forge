@@ -22,6 +22,7 @@
 - **Facilitator seed account:** Demo facilitator creation is opt-in and requires operator-supplied email/password environment variables; no default credential is seeded.
 - **Content portability:** Admin JSON exports never include answer rules or private hint text. Import requires operators to supply those private values at upload time, stores them only through private server-side hash/encryption functions, imports content unpublished, and requires datasets to be uploaded separately.
 - **Publication authorization:** Facilitator auto-publication uses a transaction-scoped, private-database authorization row rather than a client-settable custom GUC; content triggers require that row, admin authorization, or service role for publishing.
+- **Account deactivation:** Admin deactivation timestamps `profiles.suspended_at` and preserves the account's role and Supabase Auth identity for auditability and later reactivation. Administrator accounts are excluded from this control.
 
 ## Deferred production prerequisites
 

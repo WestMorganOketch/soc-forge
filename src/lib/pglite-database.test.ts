@@ -325,4 +325,31 @@ describe("PGlite Supabase migration verification", () => {
     `);
     expect(auditEvent.rows[0]?.count).toBe(1);
   });
+
+  it("allows admins to deactivate and reactivate learner accounts only", async () => {
+    await asRoleAndCommit("authenticated", ids.admin, `
+      select public.admin_set_account_active('${ids.learner}', false)
+    `);
+    const suspended = await db.query<{ suspended_at: string | null }>(
+      "select suspended_at from public.profiles where id = $1",
+      [ids.learner],
+    );
+    expect(suspended.rows[0]?.suspended_at).toBeTruthy();
+
+    await asRoleAndCommit("authenticated", ids.admin, `
+      select public.admin_set_account_active('${ids.learner}', true)
+    `);
+    const active = await db.query<{ suspended_at: string | null }>(
+      "select suspended_at from public.profiles where id = $1",
+      [ids.learner],
+    );
+    expect(active.rows[0]?.suspended_at).toBeNull();
+
+    await expect(asRoleAndCommit("authenticated", ids.learner, `
+      select public.admin_set_account_active('${ids.otherLearner}', false)
+    `)).rejects.toThrow("Administrator access required");
+    await expect(asRoleAndCommit("authenticated", ids.admin, `
+      select public.admin_set_account_active('${ids.admin}', false)
+    `)).rejects.toThrow("Administrator accounts cannot be deactivated here");
+  });
 });

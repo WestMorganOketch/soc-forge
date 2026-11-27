@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import {
   resolveFacilitatorRequest,
   reviewFacilitatorContent,
+  setAccountActive,
   setContentReviewRequired,
   setFacilitatorAccount,
 } from "@/app/actions/admin";
@@ -188,12 +189,18 @@ export default async function AdminPage() {
             {accounts.map((account) => (
               <li key={account.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-forge-line bg-forge-panel p-4">
                 <div><p className="font-medium">{account.display_name || account.username}</p><p className="text-xs text-forge-muted">@{account.username} · {account.role}{account.suspended_at ? " · deactivated" : ""}</p></div>
-                <form action={setFacilitatorAccount}>
-                  <input type="hidden" name="userId" value={account.id} />
-                  {account.role === "facilitator" && !account.suspended_at
-                    ? <button name="active" value="false" className="rounded border border-rose-400/40 px-3 py-2 text-xs text-rose-200">Deactivate</button>
-                    : <button name="active" value="true" className="rounded border border-forge-mint/40 px-3 py-2 text-xs text-forge-mint">Promote / reactivate</button>}
-                </form>
+                <div className="flex flex-wrap gap-2">
+                  <form action={setAccountActive}>
+                    <input type="hidden" name="userId" value={account.id} />
+                    <button name="active" value={account.suspended_at ? "true" : "false"} className={account.suspended_at ? "rounded border border-forge-mint/40 px-3 py-2 text-xs text-forge-mint" : "rounded border border-rose-400/40 px-3 py-2 text-xs text-rose-200"}>
+                      {account.suspended_at ? "Reactivate account" : "Deactivate account"}
+                    </button>
+                  </form>
+                  {account.role === "learner" && !account.suspended_at && <form action={setFacilitatorAccount}>
+                    <input type="hidden" name="userId" value={account.id} />
+                    <button name="active" value="true" className="rounded border border-forge-mint/40 px-3 py-2 text-xs text-forge-mint">Promote to facilitator</button>
+                  </form>}
+                </div>
               </li>
             ))}
           </ul>

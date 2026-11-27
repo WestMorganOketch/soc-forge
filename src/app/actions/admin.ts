@@ -65,6 +65,24 @@ export async function setFacilitatorAccount(formData: FormData) {
   revalidatePath("/admin");
 }
 
+export async function setAccountActive(formData: FormData) {
+  const input = z.object({
+    userId: z.string().uuid(),
+    active: z.enum(["true", "false"]),
+  }).safeParse({
+    userId: value(formData, "userId"),
+    active: value(formData, "active"),
+  });
+  if (!input.success) throw new Error("Invalid account status request.");
+  const supabase = await adminClient();
+  const { error } = await supabase.rpc("admin_set_account_active", {
+    p_user_id: input.data.userId,
+    p_active: input.data.active === "true",
+  });
+  if (error) throw new Error(`Could not update account status: ${error.message}`);
+  revalidatePath("/admin");
+}
+
 export async function setContentReviewRequired(formData: FormData) {
   const required = z.enum(["true", "false"]).safeParse(value(formData, "reviewRequired"));
   if (!required.success) throw new Error("Invalid review workflow setting.");
