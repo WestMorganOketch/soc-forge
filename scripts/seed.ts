@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import { config } from "dotenv";
+import { coursePaths, hintsForLab, questionsForLab, recordsForLab, solutionForLab } from "./course-content";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 config({ path: join(root, ".env") });
@@ -244,6 +245,128 @@ for (const hintSeed of hintSeeds) {
     }),
     "Could not store private hint text",
   );
+}
+
+const seededPaths = await ensure(
+  supabase.from("learning_paths").upsert(coursePaths.map((path, index) => ({
+    slug: path.slug,
+    title: path.title,
+    description: path.description,
+    display_order: index + 1,
+    published: true,
+  })), { onConflict: "slug" }).select("id, slug"),
+  "Could not seed course paths",
+);
+
+for (const pathSeed of coursePaths) {
+  const pathRow = seededPaths.find((candidate) => candidate.slug === pathSeed.slug);
+  assertPresent(pathRow, `Could not find seeded path ${pathSeed.slug}`);
+
+  for (const [moduleIndex, moduleSeed] of pathSeed.modules.entries()) {
+    const moduleRow = await ensure(
+      supabase.from("modules").upsert({
+        path_id: pathRow.id,
+        slug: moduleSeed.slug,
+        title: moduleSeed.title,
+        summary: moduleSeed.summary,
+        display_order: moduleIndex + 1,
+        published: true,
+      }, { onConflict: "path_id,slug" }).select("id").single(),
+      `Could not seed module ${moduleSeed.title}`,
+    );
+
+    for (const [lessonIndex, lessonSeed] of moduleSeed.lessons.entries()) {
+      await ensureOk(
+        supabase.from("lessons").upsert({
+          module_id: moduleRow.id,
+          slug: lessonSeed.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
+          title: lessonSeed.title,
+          body_markdown: lessonSeed.body,
+          estimated_minutes: lessonSeed.minutes,
+          display_order: lessonIndex + 1,
+          published: true,
+        }, { onConflict: "module_id,slug" }),
+        `Could not seed lesson ${lessonSeed.title}`,
+      );
+    }
+
+    for (const [labIndex, labSeed] of moduleSeed.labs.entries()) {
+      const datasetPath = `${pathSeed.slug}/${moduleSeed.slug}/${labSeed.slug}.json`;
+      await ensureOk(
+        supabase.storage.from("datasets").upload(
+          datasetPath,
+          Buffer.from(JSON.stringify(recordsForLab(labSeed), null, 2)),
+          { contentType: "application/json", upsert: true },
+        ),
+        `Could not upload dataset for ${labSeed.title}`,
+      );
+      const labRow = await ensure(
+        supabase.from("labs").upsert({
+          module_id: moduleRow.id,
+          slug: labSeed.slug,
+          title: labSeed.title,
+          scenario: labSeed.scenario,
+          objectives: labSeed.objectives,
+          dataset_path: datasetPath,
+          difficulty: labSeed.difficulty,
+          estimated_minutes: labSeed.difficulty === "advanced" ? 45 : labSeed.difficulty === "intermediate" ? 35 : 25,
+          points: 100,
+          tags: labSeed.tags,
+          attack_ids: labSeed.attackIds,
+          display_order: labIndex + 1,
+          published: true,
+        }, { onConflict: "module_id,slug" }).select("id").single(),
+        `Could not seed lab ${labSeed.title}`,
+      );
+
+      for (const [questionIndex, questionSeed] of questionsForLab(labSeed).entries()) {
+        const questionRow = await ensure(
+          supabase.from("lab_questions").upsert({
+            lab_id: labRow.id,
+            prompt: questionSeed.prompt,
+            answer_type: questionSeed.answerType,
+            points: questionSeed.points,
+            display_order: questionIndex + 1,
+          }, { onConflict: "lab_id,display_order" }).select("id").single(),
+          `Could not seed a question for ${labSeed.title}`,
+        );
+        await ensureOk(
+          supabase.rpc("store_lab_answer", {
+            p_question_id: questionRow.id,
+            p_answer_rule: questionSeed.rule,
+            p_encryption_key: encryptionKey,
+          }),
+          `Could not store a private answer for ${labSeed.title}`,
+        );
+      }
+
+      for (const [hintIndex, hintSeed] of hintsForLab(labSeed).entries()) {
+        const hintRow = await ensure(
+          supabase.from("lab_hints").upsert({
+            lab_id: labRow.id,
+            point_cost: hintSeed.pointCost,
+            display_order: hintIndex + 1,
+          }, { onConflict: "lab_id,display_order" }).select("id").single(),
+          `Could not seed a hint for ${labSeed.title}`,
+        );
+        await ensureOk(
+          supabase.rpc("store_lab_hint", {
+            p_hint_id: hintRow.id,
+            p_hint_text: hintSeed.text,
+          }),
+          `Could not store a private hint for ${labSeed.title}`,
+        );
+      }
+
+      await ensureOk(
+        supabase.from("lab_solutions").upsert({
+          lab_id: labRow.id,
+          solution_markdown: solutionForLab(labSeed),
+        }, { onConflict: "lab_id" }),
+        `Could not seed the solution for ${labSeed.title}`,
+      );
+    }
+  }
 }
 
 if (Boolean(demoFacilitatorEmail) !== Boolean(demoFacilitatorPassword)) {

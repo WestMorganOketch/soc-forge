@@ -11,6 +11,8 @@ Teach analysts to preserve context, validate evidence, state uncertainty, and co
 
 Each path targets eight modules, three or more lessons per module, and at least 12 (Foundations) or 14 (Intermediate) labs. Labs contain a scenario, objectives, static synthetic dataset, five to ten progressively harder questions, two or three point-costed hints, ATT&CK mappings where relevant, and a solution available only after solve or to authorized staff.
 
+The versioned catalog is `scripts/course-content.ts`; `npm run seed` idempotently publishes it and uploads each generated synthetic event dataset under its path/module/lab. It contains eight modules and at least 24 authored lessons in each path, 12 Foundation catalog labs plus the original authentication starter lab, and 14 Intermediate labs. Each catalog lab has six graded investigation questions, two hints, a gated write-up, and five UTC-stamped records with routine, indicator, supporting, and benign context. All network indicators use RFC 5737 documentation ranges. Question rules are sent only to the server-side `store_lab_answer` function; they are not included in the learner-facing dataset.
+
 ## Authoring checklist
 
 - Explain acronyms on first use; distinguish observed facts from hypotheses.
