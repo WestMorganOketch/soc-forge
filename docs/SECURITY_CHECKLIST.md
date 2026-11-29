@@ -6,6 +6,7 @@
 - [x] The server-only Supabase secret-key role receives explicit schema/table/sequence/function grants in `202612020001_service_role_grants.sql`; PGlite verifies the grants do not disable RLS. The linked project returned `permission denied for table learning_paths` before this migration is applied.
 - [x] PGlite tests cover learner/facilitator/admin separation, cross-facilitator content denial, cohort-scoped learner reporting, account suspension, and answer/hint privacy.
 - [x] Missing Supabase Auth sessions now redirect through the protected-route flow; other authentication errors remain visible instead of becoming redirects.
+- [x] Protected-route middleware is located at `src/middleware.ts` alongside the `src/app` router. The clean-build middleware manifest includes its matchers, and Playwright verifies HTTP 307 redirects for signed-out dashboard, staff, and path routes.
 - [x] Canonical answer rules and hint text are stored through private server-side RPCs. Lab attempts retain keyed digests, not submitted plaintext. Dataset fixtures contain synthetic records only.
 - [x] Automation APIs require timestamped HMAC signatures, one-use UUID nonces, a five-minute window, bounded request bodies, and a database-backed limit of 60 requests per minute. n8n receives no Supabase service-role key.
 - [x] Learner-facing routes, SQL query validation, admin import/export sanitization, and role-route decisions have focused tests.
@@ -15,7 +16,7 @@
 ## Manual or environment-dependent checks
 
 - [ ] Apply migrations and run retained pgTAP tests against local Supabase/PostgreSQL. Docker and the Supabase CLI are not available in this environment.
-- [ ] Finish `npm run test:e2e` against the linked Supabase project. A focused five-test run passes home/login, signed-out redirects, and facilitator/admin role journeys. Learner authentication succeeds, but `/paths/soc-foundations` currently returns 404 because the path is not learner-visible. Apply `202612020001_service_role_grants.sql`, rerun the seed, then rerun the browser suite. Put dedicated E2E credentials in `.env.local` or CI secrets; quote local password values containing dotenv comment/expansion syntax, and never use production accounts.
+- [x] Run all 6 Playwright checks against the configured E2E accounts: home/safe-use, login labels, four signed-out redirects, and learner/facilitator/admin portal journeys and access boundaries. Keep dedicated E2E credentials in `.env.local` or CI secrets; quote local password values containing dotenv comment/expansion syntax, and never use production accounts.
 - [ ] Complete keyboard-only and screen-reader checks, including focus order, zoom/reflow, contrast, and error announcements. Existing pages use semantic headings, labels, landmarks, and status text, but this is not a substitute for assistive-technology testing.
 - [ ] Measure deployed Core Web Vitals and load behavior with representative content and data. The local Next.js production build currently reports a largest route First Load JS of about 197 kB; no hosted Lighthouse or load test has been run.
 - [ ] Re-run `npm audit` immediately before deployment; this result applies to the current lockfile and can change as new advisories are published. Node v22.5.1 emits an engine warning for `eslint-visitor-keys`, which requires Node 22.13+ (or Node 20.19+).

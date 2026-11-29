@@ -3,6 +3,8 @@ import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { myProfileSchema } from "@/lib/schemas/profile";
 import { getAuthUserOrThrow } from "@/lib/supabase/auth-user";
+import { PortalFrame } from "@/components/portals/portal-frame";
+import { signOut } from "@/app/actions/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -76,7 +78,12 @@ export default async function FacilitatorCohortPage({
   if (labSolvesError) throw new Error(`Could not load per-lab solves: ${labSolvesError.message}`);
 
   return (
-    <main className="mx-auto min-h-screen max-w-6xl px-5 py-8 sm:px-8">
+    <PortalFrame
+      role="facilitator"
+      userName={profile.display_name || profile.username}
+      toolbar={<form action={signOut}><button className="min-h-9 rounded-lg border border-forge-line px-3 text-xs">Sign out</button></form>}
+    >
+      <div>
       <Link href="/facilitator" className="text-sm text-forge-mint">← Facilitator portal</Link>
       <header className="flex flex-wrap items-end justify-between gap-4 py-8">
         <div><p className="text-xs font-semibold tracking-widest text-forge-mint">COHORT REPORT</p><h1 className="mt-2 text-3xl font-semibold">{cohort.title}</h1><p className="mt-2 text-sm text-forge-muted">{roster.length} enrolled learners · invite <code>{cohort.invite_code}</code></p></div>
@@ -109,6 +116,7 @@ export default async function FacilitatorCohortPage({
           {ownedLabs?.length === 0 && <li className="text-sm text-forge-muted">Your published labs will show cohort difficulty signals here.</li>}
         </ul>
       </section>
-    </main>
+      </div>
+    </PortalFrame>
   );
 }

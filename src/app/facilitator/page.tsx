@@ -11,6 +11,9 @@ import { signOut } from "@/app/actions/auth";
 import { createClient } from "@/lib/supabase/server";
 import { myProfileSchema } from "@/lib/schemas/profile";
 import { getAuthUserOrThrow } from "@/lib/supabase/auth-user";
+import { PortalFrame } from "@/components/portals/portal-frame";
+import { Heatmap, StatCard } from "@/components/portals/visuals";
+import { BookOpenCheck, ClipboardCheck, Users } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
@@ -42,19 +45,67 @@ export default async function FacilitatorPage() {
   if (coursesError) throw new Error(`Could not load your courses: ${coursesError.message}`);
   if (cohortsError) throw new Error(`Could not load your cohorts: ${cohortsError.message}`);
 
+  const cohortIds = (cohorts ?? []).map((cohort) => cohort.id);
+  const { data: members, error: membersError } = cohortIds.length
+    ? await supabase.from("cohort_members").select("cohort_id,user_id").in("cohort_id", cohortIds)
+    : { data: [], error: null };
+  if (membersError) throw new Error(`Could not load cohort enrollment: ${membersError.message}`);
+  const memberIds = [...new Set((members ?? []).map((member) => member.user_id))];
+  const [{ data: learnerProfiles, error: learnerProfilesError }, { data: lessonProgress, error: lessonProgressError }, { data: recentLessons, error: recentLessonsError }, { data: deadlines, error: deadlinesError }] = memberIds.length
+    ? await Promise.all([
+        supabase.from("profiles").select("id,username,display_name").in("id", memberIds),
+        supabase.from("lesson_progress").select("user_id,lesson_id,completed_at,last_seen_at").in("user_id", memberIds),
+        supabase.from("lessons").select("id,title").eq("published", true).order("display_order").limit(6),
+        supabase.from("cohort_assignments").select("cohort_id,due_at").in("cohort_id", cohortIds).not("due_at", "is", null).order("due_at").limit(8),
+      ])
+    : [
+        { data: [], error: null },
+        { data: [], error: null },
+        { data: [], error: null },
+        { data: [], error: null },
+      ];
+  if (learnerProfilesError) throw new Error(`Could not load cohort learner names: ${learnerProfilesError.message}`);
+  if (lessonProgressError) throw new Error(`Could not load cohort lesson activity: ${lessonProgressError.message}`);
+  if (recentLessonsError) throw new Error(`Could not load lessons for the class heatmap: ${recentLessonsError.message}`);
+  if (deadlinesError) throw new Error(`Could not load cohort deadlines: ${deadlinesError.message}`);
+  const heatmapRows = (members ?? []).slice(0, 8).map((member) => {
+    const profile = (learnerProfiles ?? []).find((item) => item.id === member.user_id);
+    return {
+      label: profile?.display_name || profile?.username || "Learner",
+      cells: (recentLessons ?? []).map((lesson) => {
+        const progress = (lessonProgress ?? []).find((item) => item.user_id === member.user_id && item.lesson_id === lesson.id);
+        return progress?.completed_at ? "complete" as const : progress ? "active" as const : "empty" as const;
+      }),
+    };
+  });
+  const inactiveLearnerIds = new Set((lessonProgress ?? [])
+    .filter((progress) =>
+      !progress.completed_at
+      && Date.now() - new Date(progress.last_seen_at).getTime() > 7 * 24 * 60 * 60 * 1000,
+    )
+    .map((progress) => progress.user_id));
+  const checkInLearners = [...new Set((members ?? [])
+    .map((member) => member.user_id)
+    .filter((memberId) => inactiveLearnerIds.has(memberId)))].map((memberId) =>
+      (learnerProfiles ?? []).find((item) => item.id === memberId),
+    ).filter((item): item is NonNullable<typeof item> => Boolean(item));
+
   return (
-    <main className="mx-auto min-h-screen max-w-6xl px-5 py-8 sm:px-8">
-      <header className="flex items-center justify-between border-b border-forge-line pb-5">
-        <Link href="/" className="font-semibold tracking-wide">SOC FORGE <span className="text-xs text-forge-muted">FACILITATOR</span></Link>
-        <div className="flex items-center gap-4">
-          <Link href="/dashboard" className="text-sm text-forge-muted">Learner view</Link>
-          <form action={signOut}><button className="min-h-10 rounded-lg border border-forge-line px-3 text-xs">Sign out</button></form>
-        </div>
+    <PortalFrame
+      role="facilitator"
+      userName={profile.display_name || profile.username}
+      toolbar={<form action={signOut}><button className="min-h-9 rounded-lg border border-forge-line px-3 text-xs">Sign out</button></form>}
+    >
+      <header className="portal-page-heading">
+        <p className="portal-overline">Instructor workspace · private authoring</p>
+        <h1>Welcome, {profile.display_name || profile.username}</h1>
+        <p>Your cohorts, learner progress, and course drafts in one classroom workspace.</p>
       </header>
-      <section className="py-8">
-        <p className="text-xs font-semibold tracking-widest text-forge-mint">FACILITATOR PORTAL</p>
-        <h1 className="mt-2 text-3xl font-semibold">Welcome, {profile.display_name || profile.username}</h1>
-        <p className="mt-2 text-sm text-forge-muted">Your drafts remain private to you and administrators until reviewed and published.</p>
+
+      <section className="mb-6 grid gap-3 sm:grid-cols-3" aria-label="Classroom summary">
+        <StatCard label="Active cohorts" value={(cohorts ?? []).filter((cohort) => cohort.active).length} detail={`${cohortIds.length} total classes`} icon={Users} />
+        <StatCard label="Enrolled learners" value={memberIds.length} detail="Across your cohorts" icon={BookOpenCheck} />
+        <StatCard label="Content drafts" value={(courses ?? []).filter((course) => !course.published).length} detail={`${(courses ?? []).filter((course) => course.review_status === "submitted").length} awaiting approval`} icon={ClipboardCheck} />
       </section>
 
       <div className="grid gap-8 lg:grid-cols-[1.2fr_0.8fr]">
@@ -125,6 +176,48 @@ export default async function FacilitatorPage() {
           </ul>
         </section>
       </div>
-    </main>
+
+      <section className="mt-8 grid gap-4 lg:grid-cols-[1.2fr_0.8fr]" aria-label="Classroom activity">
+        <article className="portal-card">
+          <div className="mb-4 flex items-end justify-between gap-3">
+            <div><p className="portal-overline">Class activity</p><h2 className="mt-2 text-lg font-semibold">Learner progress heatmap</h2></div>
+            <span className="text-xs text-forge-muted">Recent published lessons</span>
+          </div>
+          {heatmapRows.length && recentLessons?.length
+            ? <Heatmap rows={heatmapRows} />
+            : <p className="rounded-lg border border-dashed border-forge-line p-4 text-sm text-forge-muted">Enroll learners and publish lessons to populate class activity.</p>}
+        </article>
+        <div className="grid content-start gap-4">
+          <article className="portal-card">
+            <p className="portal-overline">Needs attention</p>
+            <h2 className="mt-2 text-lg font-semibold">Learners to check in with</h2>
+            <ul className="mt-3 space-y-2">
+              {checkInLearners.slice(0, 5).map((learner) => (
+                <li key={learner.id} className="flex items-center justify-between gap-3 border-t border-forge-line pt-2 text-sm">
+                  <span>{learner.display_name || learner.username}</span><span className="text-xs text-forge-facilitator">Inactive 7+ days</span>
+                </li>
+              ))}
+              {!checkInLearners.length && <li className="text-sm text-forge-muted">No incomplete lesson activity is older than seven days.</li>}
+            </ul>
+          </article>
+          <article className="portal-card">
+            <p className="portal-overline">Upcoming</p>
+            <h2 className="mt-2 text-lg font-semibold">Assignment deadlines</h2>
+            <ul className="mt-3 space-y-2">
+              {(deadlines ?? []).map((deadline, index) => {
+                const cohort = (cohorts ?? []).find((item) => item.id === deadline.cohort_id);
+                return <li key={`${deadline.cohort_id}-${deadline.due_at}-${index}`} className="flex items-center justify-between gap-3 border-t border-forge-line pt-2 text-xs"><span>{cohort?.title ?? "Cohort assignment"}</span><time className="text-forge-facilitator">{new Date(deadline.due_at).toLocaleDateString()}</time></li>;
+              })}
+              {deadlines?.length === 0 && <li className="text-sm text-forge-muted">No upcoming deadlines have been set.</li>}
+            </ul>
+          </article>
+          <article className="portal-card">
+            <p className="portal-overline">Review queue</p>
+            <h2 className="mt-2 text-lg font-semibold">Artifact submissions</h2>
+            <p className="mt-2 text-sm text-forge-muted">Artifact submission review will appear here when learner deliverables are enabled.</p>
+          </article>
+        </div>
+      </section>
+    </PortalFrame>
   );
 }

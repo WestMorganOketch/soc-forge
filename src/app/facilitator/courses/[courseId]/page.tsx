@@ -22,6 +22,8 @@ import { MarkdownEditor } from "@/components/facilitator/markdown-editor";
 import { createClient } from "@/lib/supabase/server";
 import { myProfileSchema } from "@/lib/schemas/profile";
 import { getAuthUserOrThrow } from "@/lib/supabase/auth-user";
+import { PortalFrame } from "@/components/portals/portal-frame";
+import { signOut } from "@/app/actions/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -78,7 +80,12 @@ export default async function FacilitatorCourseBuilder({
   if (cohortsError) throw new Error(`Could not load your cohorts: ${cohortsError.message}`);
 
   return (
-    <main className="mx-auto min-h-screen max-w-6xl px-5 py-8 sm:px-8">
+    <PortalFrame
+      role="facilitator"
+      userName={profile.display_name || profile.username}
+      toolbar={<form action={signOut}><button className="min-h-9 rounded-lg border border-forge-line px-3 text-xs">Sign out</button></form>}
+    >
+      <div>
       <Link href="/facilitator" className="text-sm text-forge-mint">← Facilitator portal</Link>
       <header className="py-7">
         <p className="text-xs font-semibold tracking-widest text-forge-mint">COURSE BUILDER</p>
@@ -246,6 +253,7 @@ export default async function FacilitatorCourseBuilder({
           );
         })}
       </div>
-    </main>
+      </div>
+    </PortalFrame>
   );
 }

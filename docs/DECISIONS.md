@@ -29,3 +29,15 @@
 ## Deferred production prerequisites
 
 OAuth credentials, Supabase project URL/keys, email SMTP or Resend credentials, a webhook signing secret, and deployment domains must be supplied by the operator. Local development may use Supabase CLI/Docker; no secrets are checked in.
+
+## 2026-11-29 product redesign decisions
+
+- **Visual identity:** Keep SevenWest/SOC Forge, but give each authenticated role a dedicated portal shell and accent: learner = acid green, facilitator = cyan, admin = amber. Use CSS-generated grid/scanline effects, inline SVG, system sans body text, and monospace operational labels. Do not fetch remote fonts, imagery, or paid assets.
+- **Portal data:** Visualizations must represent real database values. When an underlying metric is unavailable or empty, show a clear empty state instead of fabricated progress, scores, activity, or cohort health.
+- **Next.js middleware placement:** The App Router lives under `src/app`, so protected-route middleware lives at `src/middleware.ts`. The clean-build middleware manifest must include its matchers; server-component redirects alone can arrive as streamed HTTP 200 responses.
+- **Learning hierarchy:** Keep `modules` as the week/module unit and add a nullable self-reference for nested sub-modules plus an optional week index. Lessons and labs attach to either level; existing module-based assignments remain valid.
+- **Completion gates:** A server-owned progress row is the source of truth. Time accrues through bounded server calls; section acknowledgements are recorded through authenticated server mutations; checkpoint answer material is hashed and private. Completion is an RPC decision requiring all configured gates, never a client-set completion timestamp.
+- **Checkpoint privacy:** Store checkpoint prompts/options separately from private keyed correct-answer digests; retain only a keyed digest and correctness flag for submitted responses. Do not ship answer rules or raw answers to the browser or store plaintext submissions.
+- **Browser tools:** All terminal commands, SIEM searches, enrichment results and forensic artifacts operate on synthetic local datasets. No real network requests to targets, arbitrary shell execution, exploit payloads, malware, or paid analysis APIs.
+- **Artifact submissions:** Accept bounded text/image/document files into a private storage bucket. Only the submitting learner, assigned cohort facilitator, and admins can read them; feedback and scores are separate audited records.
+- **Curriculum:** Author original explanations and synthetic investigations. External HTB Academy/TryHackMe references are optional pointers to resource names/pages, never copied lesson text or screenshots.

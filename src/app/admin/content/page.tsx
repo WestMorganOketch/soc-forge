@@ -16,6 +16,8 @@ import { MarkdownEditor } from "@/components/facilitator/markdown-editor";
 import { createClient } from "@/lib/supabase/server";
 import { myProfileSchema } from "@/lib/schemas/profile";
 import { getAuthUserOrThrow } from "@/lib/supabase/auth-user";
+import { PortalFrame } from "@/components/portals/portal-frame";
+import { signOut } from "@/app/actions/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -57,7 +59,12 @@ export default async function AdminContentPage() {
   if (solutionsError) throw new Error(`Could not load solutions: ${solutionsError.message}`);
 
   return (
-    <main className="mx-auto min-h-screen max-w-7xl px-5 py-8 sm:px-8">
+    <PortalFrame
+      role="admin"
+      userName={profile.display_name || profile.username}
+      toolbar={<form action={signOut}><button className="min-h-9 rounded-lg border border-forge-line px-3 text-xs">Sign out</button></form>}
+    >
+      <div>
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-forge-line pb-5">
         <div><Link href="/admin" className="text-sm text-forge-mint">← Admin governance</Link><h1 className="mt-3 text-3xl font-semibold">Course content manager</h1></div>
         <div className="flex flex-wrap gap-3"><a href="/admin/content/export" className="rounded border border-forge-line px-3 py-2 text-sm text-forge-mint">Export content JSON</a><Link href="/admin" className="self-center text-sm text-forge-muted">Admin home</Link></div>
@@ -199,6 +206,7 @@ export default async function AdminContentPage() {
           );
         })}
       </div>
-    </main>
+      </div>
+    </PortalFrame>
   );
 }

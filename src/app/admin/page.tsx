@@ -12,6 +12,9 @@ import { createClient } from "@/lib/supabase/server";
 import { myProfileSchema } from "@/lib/schemas/profile";
 import { z } from "zod";
 import { getAuthUserOrThrow } from "@/lib/supabase/auth-user";
+import { PortalFrame } from "@/components/portals/portal-frame";
+import { MetricBar, StatCard } from "@/components/portals/visuals";
+import { Activity, BookOpen, ClipboardCheck, Users } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
@@ -122,17 +125,31 @@ export default async function AdminPage() {
   const audit = auditSchema.parse(auditData);
   const [metrics] = metricsSchema.parse(metricsData);
   if (!metrics) throw new Error("Analytics service returned no summary.");
+  const maxMetric = Math.max(
+    metrics.total_users,
+    metrics.active_facilitators,
+    metrics.published_paths,
+    metrics.published_lessons,
+    metrics.published_labs,
+    metrics.completed_lessons,
+    metrics.lab_attempts,
+    metrics.lab_solves,
+    1,
+  );
+  const submittedCount = pending.filter((item) => item.review_status === "submitted").length;
+  const unpublishedCount = facilitatorContent.filter((item) => item.status !== "published").length;
 
   return (
-    <main className="mx-auto min-h-screen max-w-6xl px-5 py-8 sm:px-8">
-      <header className="flex items-center justify-between border-b border-forge-line pb-5">
-        <Link href="/" className="font-semibold tracking-wide">SOC FORGE <span className="text-xs text-forge-muted">ADMIN</span></Link>
-        <div className="flex items-center gap-4"><Link href="/admin/content" className="text-sm text-forge-mint">Content manager</Link><Link href="/dashboard" className="text-sm text-forge-muted">Learner view</Link><form action={signOut}><button className="min-h-10 rounded-lg border border-forge-line px-3 text-xs">Sign out</button></form></div>
+    <PortalFrame
+      role="admin"
+      userName={profile.display_name || profile.username}
+      toolbar={<form action={signOut}><button className="min-h-9 rounded-lg border border-forge-line px-3 text-xs">Sign out</button></form>}
+    >
+      <header className="portal-page-heading">
+        <p className="portal-overline">Platform observability · privileged access</p>
+        <h1>Control room</h1>
+        <p>Review operations, account governance, content health, and platform activity.</p>
       </header>
-      <section className="py-8">
-        <p className="text-xs font-semibold tracking-widest text-forge-mint">ADMINISTRATION</p>
-        <h1 className="mt-2 text-3xl font-semibold">Facilitator governance</h1>
-      </section>
 
       <section className="mb-8 rounded-xl border border-forge-line bg-forge-panel p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -146,7 +163,16 @@ export default async function AdminPage() {
       </section>
 
       <section className="mb-10" aria-labelledby="analytics-title">
-        <h2 id="analytics-title" className="text-xl font-semibold">Platform analytics</h2>
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+          <div><p className="portal-overline">Platform telemetry</p><h2 id="analytics-title" className="mt-2 text-xl font-semibold">Platform analytics</h2></div>
+          <span className="text-xs text-forge-muted">Live totals · not a time series</span>
+        </div>
+        <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <StatCard label="Registered users" value={metrics.total_users} detail="All active and suspended accounts" icon={Users} />
+          <StatCard label="Facilitators" value={metrics.active_facilitators} detail="Currently active staff accounts" icon={Activity} />
+          <StatCard label="Published learning" value={metrics.published_paths + metrics.published_lessons + metrics.published_labs} detail="Paths, lessons, and labs" icon={BookOpen} />
+          <StatCard label="Review queue" value={submittedCount} detail="Facilitator submissions pending" icon={ClipboardCheck} />
+        </div>
         <dl className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
           {[
             ["Users", metrics.total_users],
@@ -164,11 +190,37 @@ export default async function AdminPage() {
             </div>
           ))}
         </dl>
+        <article className="portal-card mt-4">
+          <h3 className="text-sm font-semibold">Activity volume</h3>
+          <p className="mt-1 text-xs text-forge-muted">Relative counts across current platform totals.</p>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <MetricBar label="Users" value={metrics.total_users} max={maxMetric} />
+            <MetricBar label="Active facilitators" value={metrics.active_facilitators} max={maxMetric} />
+            <MetricBar label="Published lessons" value={metrics.published_lessons} max={maxMetric} />
+            <MetricBar label="Published labs" value={metrics.published_labs} max={maxMetric} />
+            <MetricBar label="Lab attempts" value={metrics.lab_attempts} max={maxMetric} />
+            <MetricBar label="Verified lab solves" value={metrics.lab_solves} max={maxMetric} />
+          </div>
+        </article>
+      </section>
+
+      <section className="mb-8 grid gap-4 lg:grid-cols-2" aria-label="Operational health">
+        <article className="portal-card">
+          <p className="portal-overline">Content health</p>
+          <h2 className="mt-2 text-lg font-semibold">Facilitator-authored inventory</h2>
+          <p className="mt-2 text-sm text-forge-muted">{facilitatorContent.length} tracked content records · {unpublishedCount} not yet published.</p>
+          <Link href="/admin/content" className="mt-4 inline-flex text-sm font-semibold text-forge-admin">Open content manager →</Link>
+        </article>
+        <article className="portal-card">
+          <p className="portal-overline">Automation visibility</p>
+          <h2 className="mt-2 text-lg font-semibold">Workflow health</h2>
+          <p className="mt-2 text-sm text-forge-muted">Delivery and webhook health are not surfaced in this dashboard yet; inspect the n8n execution history for run status.</p>
+        </article>
       </section>
 
       <section className="grid gap-8 xl:grid-cols-2">
         <div>
-          <h2 className="text-xl font-semibold">Submissions awaiting review</h2>
+          <h2 id="review-queue" className="text-xl font-semibold">Submissions awaiting review</h2>
           <ul className="mt-4 space-y-3">
             {pending.map((item) => (
               <li key={`${item.table_name}:${item.content_id}`} className="rounded-xl border border-forge-line bg-forge-panel p-4">
@@ -236,7 +288,7 @@ export default async function AdminPage() {
         </ul>
       </section>
 
-      <section className="mt-10">
+      <section id="audit-log" className="mt-10">
         <h2 className="text-xl font-semibold">Recent audit events</h2>
         <ol className="mt-4 divide-y divide-forge-line rounded-xl border border-forge-line bg-forge-panel">
           {audit.map((entry) => (
@@ -248,6 +300,6 @@ export default async function AdminPage() {
           {audit.length === 0 && <li className="p-4 text-sm text-forge-muted">No administrative events recorded.</li>}
         </ol>
       </section>
-    </main>
+    </PortalFrame>
   );
 }
