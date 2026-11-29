@@ -1,30 +1,27 @@
 "use client";
 
-import initSqlJs, { type Database, type SqlJsStatic } from "sql.js";
 import { useEffect, useRef, useState } from "react";
-import { validateLabQuery } from "@/lib/lab-query";
+import { compileSplQuery } from "@/lib/lab-spl";
 
 type DatasetRow = Record<string, unknown>;
 type QueryResult = { columns: string[]; values: unknown[][] };
 
-function quoteIdentifier(value: string) {
-  return `"${value.replaceAll('"', '""')}"`;
+function isDatasetRow(row: unknown): row is DatasetRow {
+  return row !== null && typeof row === "object" && !Array.isArray(row);
 }
 
 function safeRows(value: unknown): DatasetRow[] {
-  if (!Array.isArray(value) || !value.every(
-    (row) => row !== null && typeof row === "object" && !Array.isArray(row),
-  )) {
+  if (!Array.isArray(value) || !value.every(isDatasetRow)) {
     throw new Error("Dataset must be a JSON array of records.");
   }
   if (value.length > 5000) throw new Error("Dataset exceeds the 5,000-record browser limit.");
-  return value as DatasetRow[];
+  return value;
 }
 
 export function DatasetConsole({ datasetUrl }: { datasetUrl: string }) {
-  const database = useRef<Database | null>(null);
-  const [query, setQuery] = useState("SELECT * FROM events LIMIT 20");
-  const [results, setResults] = useState<QueryResult[]>([]);
+  const connection = useRef<import("@duckdb/duckdb-wasm").AsyncDuckDBConnection | null>(null);
+  const [query, setQuery] = useState("search * | head 20");
+  const [results, setResults] = useState<QueryResult | null>(null);
   const [rowCount, setRowCount] = useState(0);
   const [message, setMessage] = useState("Loading synthetic dataset…");
   const [ready, setReady] = useState(false);
@@ -32,68 +29,71 @@ export function DatasetConsole({ datasetUrl }: { datasetUrl: string }) {
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
-    let sqlRuntime: SqlJsStatic | undefined;
+    let database: import("@duckdb/duckdb-wasm").AsyncDuckDB | null = null;
+    let worker: Worker | null = null;
+    let databaseConnection: import("@duckdb/duckdb-wasm").AsyncDuckDBConnection | null = null;
 
     async function loadDataset() {
       try {
-        const [response, runtime] = await Promise.all([
+        const [response, duckdb] = await Promise.all([
           fetch(datasetUrl, { signal: controller.signal }),
-          initSqlJs({ locateFile: () => "/vendor/sql-wasm.wasm" }),
+          import("@duckdb/duckdb-wasm/dist/duckdb-browser"),
         ]);
+        if (!active) return;
         if (!response.ok) throw new Error("Could not load the lab dataset.");
-        const payload: unknown = await response.json();
-        const rows = safeRows(payload);
-        sqlRuntime = runtime;
-        const db = new runtime.Database();
-        database.current = db;
+        const rows = safeRows(await response.json());
 
-        if (rows.length > 0) {
-          const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
-          if (columns.length === 0) throw new Error("Dataset records have no fields.");
-          db.run(`CREATE TABLE events (${columns.map((column) => `${quoteIdentifier(column)} TEXT`).join(", ")})`);
-          const placeholders = columns.map(() => "?").join(", ");
-          const insert = db.prepare(
-            `INSERT INTO events (${columns.map(quoteIdentifier).join(", ")}) VALUES (${placeholders})`,
+        worker = new Worker("/vendor/duckdb-browser-mvp.worker.js");
+        database = new duckdb.AsyncDuckDB(new duckdb.ConsoleLogger(), worker);
+        await database.instantiate("/vendor/duckdb-mvp.wasm");
+        await database.open({ path: ":memory:" });
+        databaseConnection = await database.connect();
+
+        if (rows.length) {
+          await database.registerFileText("synthetic-events.json", JSON.stringify(rows));
+          await databaseConnection.query(
+            "CREATE TABLE events AS SELECT * FROM read_json_auto('synthetic-events.json')",
           );
-          try {
-            for (const row of rows) {
-              insert.run(columns.map((column) => {
-                const value = row[column];
-                return value === null || value === undefined
-                  ? ""
-                  : typeof value === "string" ? value : JSON.stringify(value);
-              }));
-            }
-          } finally {
-            insert.free();
-          }
         } else {
-          db.run("CREATE TABLE events (message TEXT)");
+          await databaseConnection.query("CREATE TABLE events (message VARCHAR)");
         }
 
-        if (!active) {
-          db.close();
-          database.current = null;
-          return;
-        }
+        if (!active) return;
+        connection.current = databaseConnection;
         setRowCount(rows.length);
         setReady(true);
-        setMessage(`${rows.length} synthetic records loaded into an in-browser SQLite database.`);
-        executeQuery(db, "SELECT * FROM events LIMIT 20");
+        setMessage(`${rows.length} synthetic records loaded into local DuckDB-WASM.`);
+        await executeQuery(databaseConnection, "search * | head 20");
       } catch (error) {
         if (controller.signal.aborted) return;
         if (active) setMessage(error instanceof Error ? error.message : "Could not load dataset.");
+        if (databaseConnection) await databaseConnection.close();
+        if (database) await database.terminate();
+        else worker?.terminate();
       }
     }
 
-    function executeQuery(db: Database, sql: string) {
+    async function executeQuery(db: import("@duckdb/duckdb-wasm").AsyncDuckDBConnection, input: string) {
       try {
-        const data = db.exec(validateLabQuery(sql));
+        const schema = await db.query("DESCRIBE events");
+        const columns = schema.toArray().map((row) => String(row.toJSON().column_name));
+        if (!columns.length) throw new Error("The dataset has no searchable fields.");
+        const result = await db.query(compileSplQuery(input, columns));
         if (!active) return;
-        setResults(data.map((result) => ({ columns: result.columns, values: result.values })));
-        setMessage(`Query complete · ${data.reduce((count, result) => count + result.values.length, 0)} result row(s).`);
+        const values = result.toArray().map((row) => {
+          const record = row.toJSON();
+          return result.schema.fields.map((field) => record[field.name]);
+        });
+        setResults({
+          columns: result.schema.fields.map((field) => field.name),
+          values,
+        });
+        setMessage(`Query complete · ${values.length} result row(s).`);
       } catch (error) {
-        if (active) setMessage(error instanceof Error ? error.message : "Query failed.");
+        if (active) {
+          setResults(null);
+          setMessage(error instanceof Error ? error.message : "Query failed.");
+        }
       }
     }
 
@@ -101,64 +101,77 @@ export function DatasetConsole({ datasetUrl }: { datasetUrl: string }) {
     return () => {
       active = false;
       controller.abort();
-      database.current?.close();
-      database.current = null;
-      void sqlRuntime;
+      connection.current = null;
+      if (databaseConnection) void databaseConnection.close();
+      if (database) void database.terminate();
+      else worker?.terminate();
     };
   }, [datasetUrl]);
 
-  function runQuery() {
-    if (database.current) {
-      try {
-        const data = database.current.exec(validateLabQuery(query));
-        setResults(data.map((result) => ({ columns: result.columns, values: result.values })));
-        setMessage(`Query complete · ${data.reduce((count, result) => count + result.values.length, 0)} result row(s).`);
-      } catch (error) {
-        setResults([]);
-        setMessage(error instanceof Error ? error.message : "Query failed.");
-      }
+  async function runQuery() {
+    if (!connection.current) return;
+    try {
+      const schema = await connection.current.query("DESCRIBE events");
+      const columns = schema.toArray().map((row) => String(row.toJSON().column_name));
+      const result = await connection.current.query(compileSplQuery(query, columns));
+      const values = result.toArray().map((row) => {
+        const record = row.toJSON();
+        return result.schema.fields.map((field) => record[field.name]);
+      });
+      setResults({
+        columns: result.schema.fields.map((field) => field.name),
+        values,
+      });
+      setMessage(`Query complete · ${values.length} result row(s).`);
+    } catch (error) {
+      setResults(null);
+      setMessage(error instanceof Error ? error.message : "Query failed.");
     }
   }
 
   return (
     <section className="rounded-xl border border-forge-line bg-forge-panel" aria-labelledby="query-title">
       <header className="border-b border-forge-line px-4 py-3">
-        <h2 id="query-title" className="font-semibold">Log query console</h2>
-        <p className="mt-1 text-xs text-forge-muted">{message}</p>
+        <h2 id="query-title" className="font-semibold">SIEM search console</h2>
+        <p role="status" className="mt-1 text-xs text-forge-muted">{message}</p>
       </header>
       <div className="p-4">
-        <label htmlFor="lab-sql-query" className="sr-only">SQLite query</label>
+        <label htmlFor="lab-spl-query" className="sr-only">SPL-style search pipeline</label>
         <textarea
-          id="lab-sql-query"
+          id="lab-spl-query"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           maxLength={500}
-          rows={3}
+          rows={4}
           spellCheck={false}
           className="w-full resize-y rounded-lg border border-forge-line bg-forge-base p-3 font-mono text-sm leading-6 text-forge-mint"
+          aria-describedby="lab-spl-help"
         />
+        <p id="lab-spl-help" className="mt-2 text-xs leading-5 text-forge-muted">
+          Supported: search, where, stats count by, sort, head, table, timechart-lite, and rex-lite. Queries run locally against synthetic data.
+        </p>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-forge-muted">{rowCount} records · SQLite runs locally in this browser.</p>
-          <button type="button" onClick={runQuery} disabled={!ready} className="min-h-10 rounded-lg bg-forge-mint px-4 text-sm font-medium text-forge-base disabled:opacity-50">
-            Run query
+          <p className="text-xs text-forge-muted">{rowCount} records · DuckDB-WASM runs in this browser.</p>
+          <button type="button" onClick={() => void runQuery()} disabled={!ready} className="min-h-10 rounded-lg bg-forge-mint px-4 text-sm font-medium text-forge-base disabled:opacity-50">
+            Run search
           </button>
         </div>
         <div className="mt-4 max-h-80 overflow-auto rounded-lg border border-forge-line">
-          {results.map((result, index) => (
-            <table key={index} className="w-full border-collapse text-left text-xs">
+          {results && (
+            <table className="w-full border-collapse text-left text-xs">
               <thead className="sticky top-0 bg-forge-base">
-                <tr>{result.columns.map((column) => <th key={column} className="border-b border-forge-line px-3 py-2 font-semibold text-forge-mint">{column}</th>)}</tr>
+                <tr>{results.columns.map((column) => <th key={column} className="border-b border-forge-line px-3 py-2 font-semibold text-forge-mint">{column}</th>)}</tr>
               </thead>
               <tbody>
-                {result.values.map((row, rowIndex) => (
+                {results.values.map((row, rowIndex) => (
                   <tr key={rowIndex} className="border-b border-forge-line/60 last:border-0">
                     {row.map((value, valueIndex) => <td key={valueIndex} className="max-w-64 px-3 py-2 align-top text-slate-200">{String(value ?? "")}</td>)}
                   </tr>
                 ))}
               </tbody>
             </table>
-          ))}
-          {ready && results.length === 0 && <p className="p-4 text-xs text-forge-muted">No rows returned.</p>}
+          )}
+          {ready && results?.values.length === 0 && <p className="p-4 text-xs text-forge-muted">No rows returned.</p>}
         </div>
       </div>
     </section>
