@@ -15,6 +15,7 @@
 - [x] Lesson completion is enforced by database RPCs: server-observed elapsed time, every Markdown section acknowledged, and a 70% server-graded checkpoint are required. Direct learner writes to `lesson_progress` are revoked; checkpoint answers and submitted responses are salted digests/private material.
 - [x] PGlite exercises hierarchy constraints, repeat application of the lesson-gates migration, direct-write denial, reading-time/section/quiz gates, hashed answer storage, and cohort-scoped week overrides.
 - [x] Artifact submissions require an active learner and a matching active cohort assignment to a published submission-enabled lab. PGlite verifies learner-only submission, facilitator-only cohort review, admin visibility, private-file RLS, immutable submitted content, grading bounds, and an audit event. Uploads are limited to UTF-8 text/Markdown, PDF, PNG, or JPEG and 10 MB; downloads use short-lived signed URLs after an RLS-protected lookup.
+- [x] Supplemental email-header, printable-string, UTF-8 text hashing, and CVSS calculator tools run locally with bounded inputs. The static viewer does not execute binaries or upload samples; indicator enrichment remains offline.
 
 ## Manual or environment-dependent checks
 

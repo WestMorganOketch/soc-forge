@@ -13,6 +13,8 @@ Each path targets week/module roots with nested sub-modules, three or more lesso
 
 The versioned catalog is `scripts/course-content.ts`; `npm run seed` idempotently publishes it and uploads each generated synthetic event dataset under its path/module/lab. It contains eight modules and at least 24 authored lessons in each path, 12 Foundation catalog labs plus the original authentication starter lab, and 14 Intermediate labs. Each catalog lab has six graded investigation questions, two hints, a gated write-up, and five UTC-stamped records with routine, indicator, supporting, and benign context. All network indicators use RFC 5737 documentation ranges. Question rules are sent only to the server-side `store_lab_answer` function; they are not included in the learner-facing dataset.
 
+The browser workbench reads only the current lab's synthetic dataset. Email analysis accepts pasted synthetic headers, the static viewer accepts bounded text rather than executable files, SHA-256 is calculated over that UTF-8 text, and CVSS v3.1 scores are estimates from selected base metrics. None of these tools contacts reputation services or arbitrary targets. The Intermediate capstone lab is configured for a private cohort artifact submission.
+
 ## Authoring checklist
 
 - Explain acronyms on first use; distinguish observed facts from hypotheses.

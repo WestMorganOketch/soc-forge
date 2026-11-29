@@ -7,6 +7,7 @@ import { DatasetConsole } from "@/components/labs/dataset-console";
 import { HintCard } from "@/components/labs/hint-card";
 import { SimulatedTerminal } from "@/components/labs/simulated-terminal";
 import { LabWorkbench } from "@/components/labs/lab-workbench";
+import { SupplementalAnalystTools } from "@/components/labs/supplemental-analyst-tools";
 import { ArtifactSubmissionForm } from "@/components/artifacts/artifact-submission-form";
 import { createClient } from "@/lib/supabase/server";
 import { myProfileSchema } from "@/lib/schemas/profile";
@@ -176,6 +177,7 @@ export default async function LabPage({
           <DatasetConsole datasetUrl={datasetUrl.signedUrl} />
           <SimulatedTerminal datasetUrl={datasetUrl.signedUrl} />
           <LabWorkbench datasetUrl={datasetUrl.signedUrl} />
+          <SupplementalAnalystTools />
         </div>
 
         <aside className="space-y-6 xl:sticky xl:top-6 xl:max-h-[calc(100vh-3rem)] xl:overflow-y-auto">
