@@ -1,3 +1,6 @@
+import nextEnv from "@next/env";
+nextEnv.loadEnvConfig(process.cwd());
+
 import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({

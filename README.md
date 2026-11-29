@@ -46,7 +46,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-Authenticated Playwright journeys require a running local Supabase stack, seeded test users, and `E2E_LEARNER_EMAIL`/`E2E_LEARNER_PASSWORD`, `E2E_FACILITATOR_EMAIL`/`E2E_FACILITATOR_PASSWORD`, and `E2E_ADMIN_EMAIL`/`E2E_ADMIN_PASSWORD`. Browser and live Supabase checks are not replaced by PGlite.
+Authenticated Playwright journeys require a running Supabase project, seeded test users, and `E2E_LEARNER_EMAIL`/`E2E_LEARNER_PASSWORD`, `E2E_FACILITATOR_EMAIL`/`E2E_FACILITATOR_PASSWORD`, and `E2E_ADMIN_EMAIL`/`E2E_ADMIN_PASSWORD`. Quote local password values containing dotenv comment/expansion characters. Browser and live Supabase checks are not replaced by PGlite.
 
 ## Deployment
 
