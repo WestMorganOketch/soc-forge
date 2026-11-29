@@ -219,6 +219,27 @@ describe("PGlite Supabase migration verification", () => {
     expect(ranks.rows[0]?.count).toBe(6);
   });
 
+  it("grants server-role table access without disabling RLS", async () => {
+    const result = await db.query<{
+      public_select: boolean;
+      private_select: boolean;
+      public_rls: boolean;
+      private_rls: boolean;
+    }>(`
+      select
+        has_table_privilege('service_role', 'public.learning_paths', 'select') as public_select,
+        has_table_privilege('service_role', 'private.answer_keys', 'select') as private_select,
+        (select relrowsecurity from pg_class where oid = 'public.learning_paths'::regclass) as public_rls,
+        (select relrowsecurity from pg_class where oid = 'private.answer_keys'::regclass) as private_rls
+    `);
+    expect(result.rows[0]).toEqual({
+      public_select: true,
+      private_select: true,
+      public_rls: true,
+      private_rls: true,
+    });
+  });
+
   it("enables row-level security on every application table", async () => {
     const result = await db.query<{ schema_name: string; table_name: string }>(`
       select n.nspname as schema_name, c.relname as table_name
