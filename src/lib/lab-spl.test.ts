@@ -41,6 +41,17 @@ describe("compileSplQuery", () => {
     expect(() => compileSplQuery(query, columns)).toThrow();
   });
 
+  it("keeps head after filters, sorting, and aggregation so results match pipeline order", () => {
+    expect(compileSplQuery("search * | where host = 'WS-014' | sort timestamp desc | head 5", fields))
+      .toContain('ORDER BY "timestamp" DESC LIMIT 5');
+
+    expect(() => compileSplQuery("search * | head 2 | where host = 'WS-014'", fields)).toThrow(/head must come after/);
+    expect(() => compileSplQuery("search * | head 2 | stats count by username", fields)).toThrow(/head must come after/);
+    expect(() => compileSplQuery("search * | head 2 | sort host desc", fields)).toThrow(/head must come after/);
+    expect(() => compileSplQuery("search * | sort host | stats count by username", fields)).toThrow(/sort must come after/);
+    expect(() => compileSplQuery("search * | sort host | timechart-lite span=5m", fields)).toThrow(/sort must come after/);
+  });
+
   it("escapes user-supplied search and filter text rather than treating it as SQL", () => {
     expect(compileSplQuery(`search "O'Brien" | where username = 'a''b'`, fields))
       .toContain("ILIKE '%O''Brien%' AND \"username\" = 'a''b'");
