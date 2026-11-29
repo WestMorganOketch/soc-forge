@@ -84,6 +84,9 @@ export function compileSplQuery(input: string, columns: string[]) {
     if (headSeen && !/^table(?:\s|$)|^head(?:\s|$)/i.test(stage)) {
       throw new Error("head must come after filters, sorting, and aggregations.");
     }
+    if (orderBy && !/^table(?:\s|$)|^head(?:\s|$)/i.test(stage)) {
+      throw new Error("sort must come after filters and transformations and appear only once.");
+    }
     if (projection && !/^sort(?:\s|$)|^head(?:\s|$)/i.test(stage)) {
       throw new Error("table must come after filters and transformations.");
     }
