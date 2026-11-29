@@ -77,9 +77,13 @@ export function compileSplQuery(input: string, columns: string[]) {
   let projection: string[] | null = null;
   let orderBy: string | null = null;
   let limit = MAX_ROWS;
+  let headSeen = false;
 
   for (const [index, rawStage] of stages.entries()) {
     const stage = rawStage.trim();
+    if (headSeen && !/^table(?:\s|$)|^head(?:\s|$)/i.test(stage)) {
+      throw new Error("head must come after filters, sorting, and aggregations.");
+    }
     if (projection && !/^sort(?:\s|$)|^head(?:\s|$)/i.test(stage)) {
       throw new Error("table must come after filters and transformations.");
     }
@@ -114,6 +118,7 @@ export function compileSplQuery(input: string, columns: string[]) {
 
     const stats = stage.match(/^stats\s+count\s+by\s+([A-Za-z_][A-Za-z0-9_]*)$/i);
     if (stats) {
+      if (orderBy) throw new Error("sort must come after stats or timechart-lite.");
       if (aggregation || extraction) throw new Error("Use one stats or timechart-lite operation; it cannot be combined with rex-lite.");
       aggregation = { kind: "count", field: findColumn(columns, stats[1] ?? "") };
       continue;
@@ -138,6 +143,7 @@ export function compileSplQuery(input: string, columns: string[]) {
       const requested = Number(head[1]);
       if (requested < 1 || requested > MAX_ROWS) throw new Error("head must be between 1 and 100.");
       limit = Math.min(limit, requested);
+      headSeen = true;
       continue;
     }
 
@@ -177,6 +183,7 @@ export function compileSplQuery(input: string, columns: string[]) {
 
     const chart = stage.match(/^timechart-lite\s+span=(1m|5m|15m|1h|1d)(?:\s+by\s+([A-Za-z_][A-Za-z0-9_]*))?$/i);
     if (chart) {
+      if (orderBy) throw new Error("sort must come after stats or timechart-lite.");
       if (aggregation || extraction) throw new Error("Use one timechart-lite or stats operation after the filters.");
       const timestampColumn = columns.find((column) => /^(timestamp|time|datetime)$/i.test(column));
       if (!timestampColumn) throw new Error("timechart-lite needs a timestamp, time, or datetime field.");
