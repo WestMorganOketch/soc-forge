@@ -7,6 +7,7 @@ import { myProfileSchema } from "@/lib/schemas/profile";
 import { GamificationSummary } from "@/components/gamification/summary";
 import { z } from "zod";
 import { joinCohortWithInvite } from "@/app/actions/cohorts";
+import { getAuthUserOrThrow } from "@/lib/supabase/auth-user";
 
 const gamificationSchema = z.array(z.object({
   points: z.number().int().nonnegative(),
@@ -27,8 +28,11 @@ export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
   const supabase = await createClient();
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError || !user) redirect("/login");
+  const user = getAuthUserOrThrow(
+    await supabase.auth.getUser(),
+    "Could not verify session",
+  );
+  if (!user) redirect("/login");
 
   const [
     { data: profileData, error: profileError },

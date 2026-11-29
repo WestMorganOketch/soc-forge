@@ -8,6 +8,7 @@ import { markLessonComplete } from "@/app/actions/progress";
 import { createClient } from "@/lib/supabase/server";
 import { myProfileSchema } from "@/lib/schemas/profile";
 import { LessonTimeTracker } from "@/components/learner/lesson-time-tracker";
+import { getAuthUserOrThrow } from "@/lib/supabase/auth-user";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +19,10 @@ export default async function LessonPage({
 }) {
   const { slug, moduleSlug, lessonSlug } = await params;
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = getAuthUserOrThrow(
+    await supabase.auth.getUser(),
+    "Could not verify session",
+  );
   if (!user) {
     redirect(`/login?next=${encodeURIComponent(`/paths/${slug}/modules/${moduleSlug}/lessons/${lessonSlug}`)}`);
   }

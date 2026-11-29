@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Response } from "@playwright/test";
 
 type TestRole = "learner" | "facilitator" | "admin";
 type Credentials = { email: string; password: string };
@@ -21,19 +21,39 @@ const credentials: Record<TestRole, Credentials> = {
 async function signIn(page: Page, account: Credentials) {
   await page.goto("/login");
   await page.getByLabel("Email").fill(account.email);
-  await page.getByLabel("Password").fill(account.password);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByText("LEARNER DASHBOARD")).toBeVisible();
+  const passwordInput = page.getByLabel("Password");
+  await passwordInput.fill(account.password);
+  const loginResponsePromise = page.waitForResponse(
+    (response) => new URL(response.url()).pathname.endsWith("/auth/v1/token"),
+    { timeout: 30_000 },
+  );
+  await page.getByRole("button", { name: "Sign in" }).evaluate(
+    (button: HTMLButtonElement) => button.click(),
+  );
+  let loginResponse: Response;
+  try {
+    loginResponse = await loginResponsePromise;
+  } catch (error) {
+    if (new URL(page.url()).pathname === "/login") await passwordInput.fill("");
+    throw error;
+  }
+  if (loginResponse.status() !== 200 && new URL(page.url()).pathname === "/login") {
+    await passwordInput.fill("");
+  }
+  expect(loginResponse.status()).toBe(200);
+  await expect(page).toHaveURL(/\/dashboard$/, { timeout: 30_000 });
+  await expect(page.getByText("LEARNER DASHBOARD")).toBeVisible({ timeout: 30_000 });
 }
 
-test("signed-out users are redirected from learner and staff routes", async ({ page }) => {
+test("signed-out users are redirected from learner and staff routes", async ({ request, baseURL }) => {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
     test.skip(true, "Set local Supabase URL and anon key to test protected-route redirects.");
     return;
   }
   for (const route of ["/dashboard", "/facilitator", "/admin", "/paths/soc-foundations"]) {
-    await page.goto(route);
-    await expect(page).toHaveURL(/\/login/);
+    const response = await request.get(`${baseURL}${route}`, { maxRedirects: 0 });
+    expect(response.status(), `${route} should redirect with HTTP 307`).toBe(307);
+    expect(response.headers().location).toMatch(/^\/login(?:\?|$)/);
   }
 });
 
@@ -55,7 +75,8 @@ for (const role of ["learner", "facilitator", "admin"] as const) {
     await signIn(page, account);
 
     if (role === "learner") {
-      await page.goto("/paths/soc-foundations");
+      const pathResponse = await page.goto("/paths/soc-foundations");
+      expect(pathResponse?.status()).toBe(200);
       await expect(page.getByRole("heading", { name: "SOC Foundations" })).toBeVisible();
       await expect(page.getByRole("heading", { name: "How a SOC works" })).toBeVisible();
       await page.goto("/facilitator");

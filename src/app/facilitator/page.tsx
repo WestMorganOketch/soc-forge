@@ -10,13 +10,16 @@ import {
 import { signOut } from "@/app/actions/auth";
 import { createClient } from "@/lib/supabase/server";
 import { myProfileSchema } from "@/lib/schemas/profile";
+import { getAuthUserOrThrow } from "@/lib/supabase/auth-user";
 
 export const dynamic = "force-dynamic";
 
 export default async function FacilitatorPage() {
   const supabase = await createClient();
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError) throw new Error(`Could not verify session: ${authError.message}`);
+  const user = getAuthUserOrThrow(
+    await supabase.auth.getUser(),
+    "Could not verify session",
+  );
   if (!user) redirect("/login?next=%2Ffacilitator");
   const { data: profileData, error: profileError } = await supabase.rpc("get_my_profile").single();
   if (profileError) throw new Error(`Could not load facilitator role: ${profileError.message}`);

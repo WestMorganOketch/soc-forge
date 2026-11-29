@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { GamificationSummary } from "@/components/gamification/summary";
 import { createClient } from "@/lib/supabase/server";
+import { getAuthUserOrThrow } from "@/lib/supabase/auth-user";
 import { myProfileSchema } from "@/lib/schemas/profile";
 import { z } from "zod";
 
@@ -24,8 +25,10 @@ const gamificationSchema = z.array(z.object({
 
 export default async function ProfilePage() {
   const supabase = await createClient();
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError) throw new Error(`Could not verify session: ${authError.message}`);
+  const user = getAuthUserOrThrow(
+    await supabase.auth.getUser(),
+    "Could not verify session",
+  );
   if (!user) redirect("/login");
 
   const [{ data: profileData, error: profileError }, { data, error }] = await Promise.all([

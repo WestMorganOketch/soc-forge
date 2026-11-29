@@ -2,6 +2,7 @@ import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { myProfileSchema } from "@/lib/schemas/profile";
 import { isProtectedPath, roleCanAccessPath } from "@/lib/route-access";
+import { getAuthUserOrThrow } from "@/lib/supabase/auth-user";
 
 export async function middleware(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -25,17 +26,18 @@ export async function middleware(request: NextRequest) {
     },
   });
 
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError) throw new Error(`Could not verify session: ${authError.message}`);
-  const isProtectedPage = protectedPath;
+  const user = getAuthUserOrThrow(
+    await supabase.auth.getUser(),
+    "Could not verify session",
+  );
 
-  if (isProtectedPage && !user) {
+  if (protectedPath && !user) {
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("next", request.nextUrl.pathname);
     return NextResponse.redirect(loginUrl);
   }
 
-  if (user && isProtectedPage) {
+  if (user && protectedPath) {
     const { data: profileData, error } = await supabase.rpc("get_my_profile").maybeSingle();
     if (error) throw new Error(`Could not load account authorization: ${error.message}`);
     const profile = myProfileSchema.nullable().parse(profileData);

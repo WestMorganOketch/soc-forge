@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getAuthUserOrThrow } from "@/lib/supabase/auth-user";
 import { z } from "zod";
 
 export const dynamic = "force-dynamic";
@@ -19,8 +20,10 @@ export default async function LeaderboardPage({
 }) {
   const { path: selectedSlug } = await searchParams;
   const supabase = await createClient();
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError) throw new Error(`Could not verify session: ${authError.message}`);
+  const user = getAuthUserOrThrow(
+    await supabase.auth.getUser(),
+    "Could not verify session",
+  );
   if (!user) redirect("/login");
 
   const { data: paths, error: pathsError } = await supabase

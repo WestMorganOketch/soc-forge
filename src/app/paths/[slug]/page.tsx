@@ -4,6 +4,7 @@ import { CheckCircle2, Circle, Clock3 } from "lucide-react";
 import { z } from "zod";
 import { markLessonComplete } from "@/app/actions/progress";
 import { createClient } from "@/lib/supabase/server";
+import { getAuthUserOrThrow } from "@/lib/supabase/auth-user";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,10 @@ export default async function LearningPathPage({
 }) {
   const { slug } = await params;
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = getAuthUserOrThrow(
+    await supabase.auth.getUser(),
+    "Could not verify session",
+  );
   if (!user) redirect(`/login?next=${encodeURIComponent(`/paths/${slug}`)}`);
 
   const { data: path, error: pathError } = await supabase
