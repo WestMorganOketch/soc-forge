@@ -15,11 +15,18 @@ const ids = {
   otherPath: "00000000-0000-4000-8000-000000000312",
   ownDraftPath: "00000000-0000-4000-8000-000000000313",
   module: "00000000-0000-4000-8000-000000000321",
+  submodule: "00000000-0000-4000-8000-000000000322",
   lesson: "00000000-0000-4000-8000-000000000331",
+  checkpointOne: "00000000-0000-4000-8000-000000000332",
+  checkpointTwo: "00000000-0000-4000-8000-000000000333",
+  checkpointThree: "00000000-0000-4000-8000-000000000334",
   lab: "00000000-0000-4000-8000-000000000341",
   question: "00000000-0000-4000-8000-000000000351",
   solution: "00000000-0000-4000-8000-000000000352",
   cohort: "00000000-0000-4000-8000-000000000361",
+  overrideCohort: "00000000-0000-4000-8000-000000000362",
+  weekTwoModule: "00000000-0000-4000-8000-000000000371",
+  weekTwoLesson: "00000000-0000-4000-8000-000000000372",
 };
 
 const db = new PGlite({ extensions: { pgcrypto } });
@@ -139,10 +146,26 @@ async function seedFixtures() {
       ('${ids.path}', 'pglite-path', 'PGlite Test Path', 'Synthetic local fixture.', true, '${ids.facilitator}', 'published'),
       ('${ids.otherPath}', 'pglite-private', 'Other facilitator draft', 'Private fixture.', false, '${ids.otherFacilitator}', 'draft'),
       ('${ids.ownDraftPath}', 'pglite-own-draft', 'Own facilitator draft', 'Private fixture.', false, '${ids.facilitator}', 'draft');
-    insert into public.modules (id, path_id, slug, title, published, author_id, review_status)
-    values ('${ids.module}', '${ids.path}', 'pglite-module', 'PGlite Module', true, '${ids.facilitator}', 'published');
+    insert into public.modules (id, path_id, slug, title, published, author_id, review_status, week_number)
+    values ('${ids.module}', '${ids.path}', 'pglite-module', 'PGlite Module', true, '${ids.facilitator}', 'published', 1);
+    insert into public.modules (id, path_id, slug, title, published, author_id, review_status, parent_module_id)
+    values ('${ids.submodule}', '${ids.path}', 'pglite-submodule', 'PGlite Submodule', true, '${ids.facilitator}', 'published', '${ids.module}');
+    insert into public.modules (id, path_id, slug, title, published, author_id, review_status, week_number)
+    values ('${ids.weekTwoModule}', '${ids.path}', 'pglite-week-two', 'PGlite Week Two', true, '${ids.facilitator}', 'published', 2);
     insert into public.lessons (id, module_id, slug, title, body_markdown, published, author_id, review_status)
-    values ('${ids.lesson}', '${ids.module}', 'pglite-lesson', 'PGlite Lesson', 'Fixture lesson.', true, '${ids.facilitator}', 'published');
+    values ('${ids.lesson}', '${ids.submodule}', 'pglite-lesson', 'PGlite Lesson', '## First section
+
+Synthetic lesson content with enough detail for a local gate test.
+
+## Second section
+
+The second section explains the same safe, defensive workflow.', true, '${ids.facilitator}', 'published');
+    delete from public.lesson_checkpoint_questions where lesson_id = '${ids.lesson}';
+    insert into public.lesson_checkpoint_questions (id, lesson_id, prompt, options, display_order)
+    values
+      ('${ids.checkpointOne}', '${ids.lesson}', 'Which option is correct?', '[{"id":"yes","text":"Correct"},{"id":"no","text":"Incorrect"}]', 1),
+      ('${ids.checkpointTwo}', '${ids.lesson}', 'Which option is correct?', '[{"id":"yes","text":"Correct"},{"id":"no","text":"Incorrect"}]', 2),
+      ('${ids.checkpointThree}', '${ids.lesson}', 'Which option is correct?', '[{"id":"yes","text":"Correct"},{"id":"no","text":"Incorrect"}]', 3);
     insert into public.labs (id, module_id, slug, title, scenario, dataset_path, published, points, author_id, review_status)
     values ('${ids.lab}', '${ids.module}', 'pglite-lab', 'PGlite Lab', 'Fixture scenario.', 'facilitators/${ids.facilitator}/${ids.lab}/dataset.json', true, 100, '${ids.facilitator}', 'published');
     insert into public.lab_questions (id, lab_id, prompt, answer_type, author_id, review_status)
@@ -161,6 +184,13 @@ async function seedFixtures() {
     insert into public.lab_solves (user_id, lab_id, points_awarded)
     values ('${ids.learner}', '${ids.lab}', 100);
   `);
+  for (const questionId of [ids.checkpointOne, ids.checkpointTwo, ids.checkpointThree]) {
+    await asRoleAndCommit(
+      "service_role",
+      ids.facilitator,
+      `select public.store_lesson_checkpoint_answer('${questionId}', 'yes')`,
+    );
+  }
 }
 
 beforeAll(async () => {
@@ -198,6 +228,10 @@ beforeAll(async () => {
     as $$ select nullif(current_setting('request.jwt.claim.role', true), '') $$;
   `);
   await applyPendingMigrations();
+  await db.exec(await readFile(
+    join(migrationDir, "202612030001_lesson_completion_gates.sql"),
+    "utf8",
+  ));
   await seedFixtures();
 }, 120_000);
 
@@ -217,6 +251,19 @@ describe("PGlite Supabase migration verification", () => {
     expect(badges.rows[0]?.count).toBe(1);
     expect(badgeCount.rows[0]?.count).toBe(3);
     expect(ranks.rows[0]?.count).toBe(6);
+  });
+
+  it("ensures every authored lesson has a checkpoint without exposing its answer", async () => {
+    const checkpoints = await db.query<{ lesson_count: number; checkpoint_count: number; missing_keys: number }>(`
+      select
+        (select count(*)::int from public.lessons where id = '${ids.lesson}') as lesson_count,
+        (select count(distinct lesson_id)::int from public.lesson_checkpoint_questions
+          where lesson_id = '${ids.lesson}') as checkpoint_count,
+        (select count(*)::int from public.lesson_checkpoint_questions q
+          left join private.lesson_checkpoint_keys k on k.question_id = q.id
+          where q.lesson_id = '${ids.lesson}' and k.question_id is null) as missing_keys
+    `);
+    expect(checkpoints.rows[0]).toEqual({ lesson_count: 1, checkpoint_count: 1, missing_keys: 0 });
   });
 
   it("grants server-role table access without disabling RLS", async () => {
@@ -286,6 +333,141 @@ describe("PGlite Supabase migration verification", () => {
     `);
     expect(cohortProgress.rows).toHaveLength(1);
     expect(unrelatedProgress.rows).toHaveLength(0);
+  });
+
+  it("keeps week and sub-module hierarchy within the same learning path", async () => {
+    const hierarchy = await db.query<{ parent_module_id: string | null; week_number: number | null }>(`
+      select parent_module_id, week_number
+      from public.modules
+      where id in ('${ids.module}', '${ids.submodule}')
+      order by slug
+    `);
+    expect(hierarchy.rows).toContainEqual({ parent_module_id: null, week_number: 1 });
+    expect(hierarchy.rows).toContainEqual({ parent_module_id: ids.module, week_number: null });
+
+    await expect(asRoleAndCommit("service_role", ids.facilitator, `
+      insert into public.modules
+        (id, path_id, slug, title, parent_module_id, published, author_id, review_status)
+      values
+        ('00000000-0000-4000-8000-000000000323', '${ids.otherPath}', 'cross-path-child',
+         'Invalid child', '${ids.module}', false, '${ids.otherFacilitator}', 'draft')
+    `)).rejects.toThrow("A sub-module must belong to a root module in the same path");
+  });
+
+  it("locks future weeks until prior graded work is complete, with cohort-scoped facilitator overrides", async () => {
+    await asPrivilegedClaimExec(ids.facilitator, `
+      insert into public.cohorts (id, owner_id, title, invite_code)
+      values ('${ids.overrideCohort}', '${ids.facilitator}', 'PGlite Override Cohort', 'PGLITEOVERRIDE');
+      insert into public.cohort_members (cohort_id, user_id)
+      values ('${ids.overrideCohort}', '${ids.otherLearner}');
+      insert into public.lessons (id, module_id, slug, title, body_markdown, published, author_id, review_status)
+      values ('${ids.weekTwoLesson}', '${ids.weekTwoModule}', 'pglite-week-two-lesson', 'Week Two Lesson',
+        '## Week two
+
+Synthetic second-week lesson for verifying progression and cohort overrides.', true, '${ids.facilitator}', 'published');
+    `);
+    await expect(asRoleAndCommit("authenticated", ids.otherLearner, `
+      select * from public.start_lesson('${ids.weekTwoLesson}')
+    `)).rejects.toThrow("Complete the previous week");
+
+    await expect(asRoleAndCommit("authenticated", ids.otherFacilitator, `
+      insert into public.cohort_module_unlock_overrides(cohort_id, module_id, created_by, reason)
+      values ('${ids.overrideCohort}', '${ids.weekTwoModule}', '${ids.otherFacilitator}', 'Not my cohort')
+    `)).rejects.toThrow();
+
+    await asRoleAndCommit("authenticated", ids.facilitator, `
+      insert into public.cohort_module_unlock_overrides(cohort_id, module_id, created_by, reason)
+      values ('${ids.overrideCohort}', '${ids.weekTwoModule}', '${ids.facilitator}', 'Facilitator-approved schedule change')
+    `);
+    const unlocked = await asRoleAndCommit(
+      "authenticated",
+      ids.otherLearner,
+      `select * from public.start_lesson('${ids.weekTwoLesson}')`,
+    );
+    expect(unlocked.rows).toHaveLength(1);
+    await asPrivilegedClaimExec(ids.facilitator, `
+      delete from public.cohorts where id = '${ids.overrideCohort}';
+      delete from public.lessons where id = '${ids.weekTwoLesson}';
+    `);
+  });
+
+  it("requires lesson time, every section, and a passing hashed checkpoint before completion", async () => {
+    await asRoleAndCommit("authenticated", ids.learner, `select * from public.start_lesson('${ids.lesson}')`);
+    const tooEarly = await asRoleAndCommit<{ record_lesson_time: number }>(
+      "authenticated",
+      ids.learner,
+      `select public.record_lesson_time('${ids.lesson}', 60)`,
+    );
+    expect(tooEarly.rows[0]?.record_lesson_time).toBeLessThan(30);
+    await expect(asRoleAndCommit("authenticated", ids.learner, `
+      update public.lesson_progress set completed_at = now()
+      where user_id = '${ids.learner}' and lesson_id = '${ids.lesson}'
+    `)).rejects.toThrow("permission denied");
+    await expect(asRoleAndCommit("authenticated", ids.learner, `
+      select public.complete_lesson('${ids.lesson}')
+    `)).rejects.toThrow("minimum reading time has not elapsed");
+
+    await db.query("select set_config('app.lesson_time_update', 'recorded', false)");
+    await db.query(`
+      update public.lesson_progress set time_spent_seconds = 30
+      where user_id = '${ids.learner}' and lesson_id = '${ids.lesson}'
+    `);
+    await expect(asRoleAndCommit("authenticated", ids.learner, `
+      select public.complete_lesson('${ids.lesson}')
+    `)).rejects.toThrow("View every lesson section before completing it");
+
+    await asRoleAndCommit(
+      "authenticated",
+      ids.learner,
+      `select public.record_lesson_section('${ids.lesson}', 1)`,
+    );
+    await asRoleAndCommit(
+      "authenticated",
+      ids.learner,
+      `select public.record_lesson_section('${ids.lesson}', 2)`,
+    );
+    const partialScore = await asRoleAndCommit<{ score_percent: number; passed: boolean }>(
+      "authenticated",
+      ids.learner,
+      `select * from public.submit_lesson_checkpoint('${ids.lesson}', jsonb_build_object(
+        '${ids.checkpointOne}', 'yes',
+        '${ids.checkpointTwo}', 'yes',
+        '${ids.checkpointThree}', 'no'
+      ))`,
+    );
+    expect(partialScore.rows[0]).toEqual({ score_percent: 66, passed: false });
+
+    await expect(asRoleAndCommit("authenticated", ids.learner, `
+      select public.complete_lesson('${ids.lesson}')
+    `)).rejects.toThrow("Pass the lesson checkpoint");
+
+    const passingScore = await asRoleAndCommit<{ score_percent: number; passed: boolean }>(
+      "authenticated",
+      ids.learner,
+      `select * from public.submit_lesson_checkpoint('${ids.lesson}', jsonb_build_object(
+        '${ids.checkpointOne}', 'yes',
+        '${ids.checkpointTwo}', 'yes',
+        '${ids.checkpointThree}', 'yes'
+      ))`,
+    );
+    expect(passingScore.rows[0]).toEqual({ score_percent: 100, passed: true });
+    const completion = await asRoleAndCommit<{ complete_lesson: string }>(
+      "authenticated",
+      ids.learner,
+      `select public.complete_lesson('${ids.lesson}')`,
+    );
+    expect(completion.rows[0]?.complete_lesson).toBeTruthy();
+
+    const responseDigests = await db.query<{ answer_digest: string }>(`
+      select encode(answer_digest, 'hex') as answer_digest
+      from public.lesson_checkpoint_responses r
+      join public.lesson_checkpoint_submissions s on s.id = r.submission_id
+      where s.user_id = '${ids.learner}' and s.lesson_id = '${ids.lesson}'
+    `);
+    expect(responseDigests.rows).toHaveLength(6);
+    expect(responseDigests.rows.every((row) => /^[0-9a-f]{64}$/.test(row.answer_digest))).toBe(true);
+    await expect(asRole("authenticated", ids.learner, "select * from private.lesson_checkpoint_keys"))
+      .rejects.toThrow();
   });
 
   it("hashes exact answers and keeps answer keys inaccessible to learners", async () => {

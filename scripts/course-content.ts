@@ -2,6 +2,11 @@ export type LessonSeed = {
   title: string;
   minutes: number;
   body: string;
+  checkpoint: {
+    prompt: string;
+    options: { id: string; text: string }[];
+    correctOptionId: string;
+  };
 };
 
 export type LabSeed = {
@@ -27,6 +32,7 @@ export type ModuleSeed = {
   slug: string;
   title: string;
   summary: string;
+  weekNumber?: number;
   lessons: LessonSeed[];
   labs: LabSeed[];
 };
@@ -39,7 +45,29 @@ export type PathSeed = {
 };
 
 function lesson(title: string, minutes: number, body: string): LessonSeed {
-  return { title, minutes, body };
+  return {
+    title,
+    minutes,
+    body,
+    checkpoint: {
+      prompt: `Which analyst practice best reflects the guidance in “${title}”?`,
+      options: [
+        {
+          id: "corroborate",
+          text: "Corroborate signals with relevant records, preserve context, and document uncertainty.",
+        },
+        {
+          id: "assume",
+          text: "Treat the first alert as proof and skip checks for benign explanations.",
+        },
+        {
+          id: "discard",
+          text: "Close the alert without retaining evidence or recording a rationale.",
+        },
+      ],
+      correctOptionId: "corroborate",
+    },
+  };
 }
 
 function lab(

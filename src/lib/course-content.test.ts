@@ -23,6 +23,9 @@ describe("published course catalog", () => {
         expect(moduleSeed.summary.length).toBeGreaterThan(30);
         for (const lesson of moduleSeed.lessons) {
           expect(lesson.body.length, lesson.title).toBeGreaterThan(400);
+          expect(lesson.checkpoint.prompt.length, lesson.title).toBeGreaterThan(20);
+          expect(lesson.checkpoint.options).toHaveLength(3);
+          expect(lesson.checkpoint.options.some((option) => option.id === lesson.checkpoint.correctOptionId)).toBe(true);
         }
       }
     }

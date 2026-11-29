@@ -10,13 +10,15 @@ All tables use UUID primary keys and UTC timestamps. Enable RLS on every applica
 ## Course content
 
 - `learning_paths`: slug, title, description, published state, display order.
-- `modules`: path, slug, title, summary, display order, published state.
+- `modules`: path, optional root week number, optional same-path root `parent_module_id` for a sub-module, slug, title, summary, display order and published state. Week number belongs only to roots; the schema rejects self-parenting and cross-path/nested parents.
 - `lessons`: module, slug, title, markdown body, duration, display order, published state.
 - `labs`: module, slug, title, scenario/briefing, objectives, dataset storage path, difficulty, estimated minutes, tags, ATT&CK identifiers, points and published state.
 - `lab_solutions`: separate solution markdown, with stable UUID content ID and unique lab ID, visible only after that learner solves the lab or to authorized staff.
 - `lab_questions`: lab, prompt, answer type, points and ordering. Salted hashes and encrypted regex/range rules live in the inaccessible `private.answer_keys` schema.
 - `lab_hints`: published hint metadata and point cost; hint text is stored separately in `private.lab_hint_content` and revealed only by the atomic, point-checking unlock function.
-- `lesson_quizzes`: lesson, ordered question/options and server-only correct-answer material.
+- `lesson_checkpoint_questions`: lesson, ordered question/options; prompts and options are readable to signed-in learners, while answer salts and SHA-256 digests live only in `private.lesson_checkpoint_keys`.
+- `lesson_checkpoint_submissions` and `lesson_checkpoint_responses`: server-scored attempts, pass state, per-answer correctness and salted answer digests; raw response text is never persisted.
+- `lesson_section_progress`: per-user acknowledgements for the lesson's ordered Markdown sections. Browser visibility signals are treated as progress events, not cryptographic proof of attention.
 - Facilitator-authored rows in `learning_paths`, `modules`, `lessons`, `labs`, `lab_questions`, `lab_hints` and `lab_solutions` carry `author_id` plus `review_status` (`draft`, `submitted`, `published`, `rejected`). Parent ownership is checked by database triggers; changing submitted content returns it to draft. Private answer and hint content stays in the server-only storage tables, not these editor queries.
 
 ## Facilitator cohorts
@@ -32,7 +34,8 @@ All tables use UUID primary keys and UTC timestamps. Enable RLS on every applica
 
 ## Learner activity
 
-- `lesson_progress`: user, lesson, completion and last-seen timestamps; unique `(user_id, lesson_id)`.
+- `lesson_progress`: user, lesson, server-recorded elapsed seconds, start/last-seen/completion timestamps, and checkpoint-pass timestamp; unique `(user_id, lesson_id)`. Authenticated clients cannot write the row directly. Completion is an RPC requiring minimum elapsed time, every section acknowledgement, and a passing checkpoint.
+- `cohort_module_unlock_overrides`: a facilitator-owned cohort can explicitly unlock a published root week for its members with a recorded reason. Otherwise, a week requires completion of every lesson and solve of every lab in the previous week; lab-attempt/hint triggers enforce the same rule beyond lesson-page navigation.
 - `lab_attempts`: user, lab, question, keyed submitted-answer digest, correctness and timestamp. Do not retain raw submissions; database functions serialize submissions per user/lab and enforce a rolling attempt limit.
 - `lab_solves`: unique `(user_id, lab_id)`, points awarded and solve timestamp; readable only to the owner, with first-blood time kept on the lab.
 - `unlocked_hints`: unique `(user_id, hint_id)`, points spent and unlock timestamp.

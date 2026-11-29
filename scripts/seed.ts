@@ -48,6 +48,33 @@ async function ensureOk(
   if (resolved.error) throw new Error(`${label}: ${resolved.error.message}`);
 }
 
+async function seedLessonCheckpoint(
+  lessonId: string,
+  checkpoint: {
+    prompt: string;
+    options: { id: string; text: string }[];
+    correctOptionId: string;
+  },
+  displayOrder = 1,
+) {
+  const question = await ensure(
+    supabase.from("lesson_checkpoint_questions").upsert({
+      lesson_id: lessonId,
+      prompt: checkpoint.prompt,
+      options: checkpoint.options,
+      display_order: displayOrder,
+    }, { onConflict: "lesson_id,display_order" }).select("id").single(),
+    "Could not seed a lesson checkpoint",
+  );
+  await ensureOk(
+    supabase.rpc("store_lesson_checkpoint_answer", {
+      p_question_id: question.id,
+      p_correct_option_id: checkpoint.correctOptionId,
+    }),
+    "Could not store a private lesson checkpoint answer",
+  );
+}
+
 const paths = await ensure(
   supabase.from("learning_paths").upsert([
     {
@@ -77,12 +104,13 @@ const modules = await ensure(
     title: "How a SOC works",
     summary: "Learn the analyst role, alert workflow, and incident lifecycle before opening an investigation.",
     display_order: 1,
+    week_number: 1,
     published: true,
   }, { onConflict: "path_id,slug" }).select("id").single(),
   "Could not seed the starter module",
 );
 
-await ensureOk(
+const starterLesson = await ensure(
   supabase.from("lessons").upsert({
     module_id: modules.id,
     slug: "first-day-in-the-soc",
@@ -120,9 +148,18 @@ The addresses in this exercise use the documentation-only range \`203.0.113.0/24
     estimated_minutes: 12,
     display_order: 1,
     published: true,
-  }, { onConflict: "module_id,slug" }),
+  }, { onConflict: "module_id,slug" }).select("id").single(),
   "Could not seed the introductory lesson",
 );
+await seedLessonCheckpoint(starterLesson.id, {
+  prompt: "Which action makes an alert investigation more defensible?",
+  options: [
+    { id: "corroborate", text: "Corroborate the signal, preserve relevant context, and document uncertainty." },
+    { id: "assume", text: "Treat one alert as proof and skip checks for benign explanations." },
+    { id: "discard", text: "Close the alert without retaining evidence or recording a rationale." },
+  ],
+  correctOptionId: "corroborate",
+});
 
 const datasetPath = "foundations/auth-triage.json";
 const dataset = await readFile(join(root, "supabase", "seed-data", "auth-triage.json"));
@@ -270,24 +307,38 @@ for (const pathSeed of coursePaths) {
         title: moduleSeed.title,
         summary: moduleSeed.summary,
         display_order: moduleIndex + 1,
+        week_number: moduleSeed.weekNumber ?? moduleIndex + 1,
         published: true,
       }, { onConflict: "path_id,slug" }).select("id").single(),
       `Could not seed module ${moduleSeed.title}`,
     );
+    const submoduleRow = await ensure(
+      supabase.from("modules").upsert({
+        path_id: pathRow.id,
+        parent_module_id: moduleRow.id,
+        slug: `${moduleSeed.slug}-core`,
+        title: `${moduleSeed.title} - Core`,
+        summary: "Lessons and practical investigations for this week.",
+        display_order: 1,
+        published: true,
+      }, { onConflict: "path_id,slug" }).select("id").single(),
+      `Could not seed sub-module for ${moduleSeed.title}`,
+    );
 
     for (const [lessonIndex, lessonSeed] of moduleSeed.lessons.entries()) {
-      await ensureOk(
+      const lessonRow = await ensure(
         supabase.from("lessons").upsert({
-          module_id: moduleRow.id,
+          module_id: submoduleRow.id,
           slug: lessonSeed.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
           title: lessonSeed.title,
           body_markdown: lessonSeed.body,
           estimated_minutes: lessonSeed.minutes,
           display_order: lessonIndex + 1,
           published: true,
-        }, { onConflict: "module_id,slug" }),
+        }, { onConflict: "module_id,slug" }).select("id").single(),
         `Could not seed lesson ${lessonSeed.title}`,
       );
+      await seedLessonCheckpoint(lessonRow.id, lessonSeed.checkpoint);
     }
 
     for (const [labIndex, labSeed] of moduleSeed.labs.entries()) {
@@ -302,7 +353,7 @@ for (const pathSeed of coursePaths) {
       );
       const labRow = await ensure(
         supabase.from("labs").upsert({
-          module_id: moduleRow.id,
+          module_id: submoduleRow.id,
           slug: labSeed.slug,
           title: labSeed.title,
           scenario: labSeed.scenario,

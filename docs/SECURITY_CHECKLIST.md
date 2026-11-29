@@ -12,11 +12,13 @@
 - [x] Learner-facing routes, SQL query validation, admin import/export sanitization, and role-route decisions have focused tests.
 - [x] `npm audit` and `npm audit --omit=dev` report zero vulnerabilities after pinning patched PostCSS beneath Next.js and updating Vitest to its patched release.
 - [x] TypeScript, ESLint, Vitest, and production build are run for the current phase.
+- [x] Lesson completion is enforced by database RPCs: server-observed elapsed time, every Markdown section acknowledged, and a 70% server-graded checkpoint are required. Direct learner writes to `lesson_progress` are revoked; checkpoint answers and submitted responses are salted digests/private material.
+- [x] PGlite exercises hierarchy constraints, repeat application of the lesson-gates migration, direct-write denial, reading-time/section/quiz gates, hashed answer storage, and cohort-scoped week overrides.
 
 ## Manual or environment-dependent checks
 
 - [ ] Apply migrations and run retained pgTAP tests against local Supabase/PostgreSQL. Docker and the Supabase CLI are not available in this environment.
-- [x] Run all 6 Playwright checks against the configured E2E accounts: home/safe-use, login labels, four signed-out redirects, and learner/facilitator/admin portal journeys and access boundaries. Keep dedicated E2E credentials in `.env.local` or CI secrets; quote local password values containing dotenv comment/expansion syntax, and never use production accounts.
+- [x] The previous portal-redesign phase passed all 6 Playwright checks against configured E2E accounts. The current run passes 5/6; the learner path journey is blocked because the configured Supabase database has not applied `202612030001_lesson_completion_gates.sql` (`modules.parent_module_id` is missing). Apply the migration and rerun `npm run seed` before repeating Playwright. Keep dedicated E2E credentials in `.env.local` or CI secrets; quote local password values containing dotenv comment/expansion syntax, and never use production accounts.
 - [ ] Complete keyboard-only and screen-reader checks, including focus order, zoom/reflow, contrast, and error announcements. Existing pages use semantic headings, labels, landmarks, and status text, but this is not a substitute for assistive-technology testing.
 - [ ] Measure deployed Core Web Vitals and load behavior with representative content and data. The local Next.js production build currently reports a largest route First Load JS of about 197 kB; no hosted Lighthouse or load test has been run.
 - [ ] Re-run `npm audit` immediately before deployment; this result applies to the current lockfile and can change as new advisories are published. Node v22.5.1 emits an engine warning for `eslint-visitor-keys`, which requires Node 22.13+ (or Node 20.19+).
