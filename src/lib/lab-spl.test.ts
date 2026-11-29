@@ -50,6 +50,9 @@ describe("compileSplQuery", () => {
     expect(() => compileSplQuery("search * | head 2 | sort host desc", fields)).toThrow(/head must come after/);
     expect(() => compileSplQuery("search * | sort host | stats count by username", fields)).toThrow(/sort must come after/);
     expect(() => compileSplQuery("search * | sort host | timechart-lite span=5m", fields)).toThrow(/sort must come after/);
+    expect(() => compileSplQuery("search * | sort host | where username = 'analyst01'", fields)).toThrow(/sort must come after/);
+    expect(() => compileSplQuery("search * | sort host | rex-lite field=message pattern=\"(failed)\"", fields)).toThrow(/sort must come after/);
+    expect(() => compileSplQuery("search * | sort host | sort timestamp desc", fields)).toThrow(/sort must come after/);
   });
 
   it("escapes user-supplied search and filter text rather than treating it as SQL", () => {
