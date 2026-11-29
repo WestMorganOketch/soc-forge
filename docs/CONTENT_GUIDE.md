@@ -21,3 +21,4 @@ The versioned catalog is `scripts/course-content.ts`; `npm run seed` idempotentl
 - Keep answer keys in server-only seed input; do not include them in public dataset manifests, lesson markdown, browser chunks, or API responses.
 - Include a safe-use statement. Never use live targets, real credentials, real malware, or real personal data.
 - Validate dataset schemas, expected row counts and answer behavior in tests before publishing.
+- Mark deliverable labs as requiring an artifact submission and assign them to the learner's cohort. Learners may submit bounded UTF-8 text/Markdown or one PDF/PNG/JPEG file (10 MB maximum); reviewers return a 0–100 score, feedback, and either a reviewed or revision-requested outcome. These are private learner artifacts, not canonical lab answer material.

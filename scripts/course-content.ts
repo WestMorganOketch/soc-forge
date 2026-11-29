@@ -26,6 +26,7 @@ export type LabSeed = {
   confirmationAction: string;
   responseAction: string;
   benignAction: string;
+  submissionRequired: boolean;
 };
 
 export type ModuleSeed = {
@@ -84,6 +85,7 @@ function lab(
   attackIds: string[],
   tags: string[],
   difficulty: LabSeed["difficulty"] = "beginner",
+  submissionRequired = false,
 ): LabSeed {
   const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   return {
@@ -107,6 +109,7 @@ function lab(
     confirmationAction,
     responseAction,
     benignAction,
+    submissionRequired,
   };
 }
 
@@ -707,7 +710,7 @@ Close with the decisions needed from service and incident owners. Keep technical
         ],
         labs: [
           lab("Cross-source access sequence", "Identity, endpoint, and resolver alerts may describe one synthetic sequence or separate routine events. Build a timeline and identify the strongest supported conclusion.", "Identity, Sysmon, and DNS", "CAPSTONE-01", "demo.operator", "192.0.2.28", "A new sign-in preceded an unusual process and DNS sequence.", "The process and session IDs connect two records, while one resolver event belongs to a different host.", "The analyst documented the linked and unlinked evidence separately and requested owner review.", "A signed inventory process ran on the unrelated host during maintenance.", ["T1078", "T1059.001", "T1071.004"], ["capstone", "correlation", "reporting"], "advanced"),
-          lab("Capstone scope and response", "A second synthetic case combines a new identity session, an endpoint alert, and unusual egress. Separate correlated evidence from background maintenance before recommending containment.", "Identity, Endpoint, and Proxy", "CAPSTONE-02", "ops.analyst", "198.51.100.28", "A new session was followed by an unapproved script process and outbound transfer.", "The session identifier links the identity and endpoint records, but a scheduled backup is unrelated.", "The incident lead requested scoped evidence preservation and owner-approved containment.", "A signed backup process transferred its normal archive to the documented internal endpoint.", ["T1078", "T1059.001", "T1041"], ["capstone", "incident-response", "correlation"], "advanced"),
+          lab("Capstone scope and response", "A second synthetic case combines a new identity session, an endpoint alert, and unusual egress. Separate correlated evidence from background maintenance before recommending containment.", "Identity, Endpoint, and Proxy", "CAPSTONE-02", "ops.analyst", "198.51.100.28", "A new session was followed by an unapproved script process and outbound transfer.", "The session identifier links the identity and endpoint records, but a scheduled backup is unrelated.", "The incident lead requested scoped evidence preservation and owner-approved containment.", "A signed backup process transferred its normal archive to the documented internal endpoint.", ["T1078", "T1059.001", "T1041"], ["capstone", "incident-response", "correlation"], "advanced", true),
         ],
       },
     ],

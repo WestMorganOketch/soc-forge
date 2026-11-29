@@ -174,12 +174,14 @@ export async function createFacilitatorLab(formData: FormData) {
     slug: slugSchema,
     title: z.string().min(2).max(160),
     scenario: z.string().min(1).max(10000),
+    submissionRequired: z.boolean(),
   }).safeParse({
     courseId: formText(formData, "courseId"),
     moduleId: formText(formData, "moduleId"),
     slug: formText(formData, "slug"),
     title: formText(formData, "title"),
     scenario: formText(formData, "scenario"),
+    submissionRequired: formData.get("submissionRequired") === "on",
   });
   if (!input.success) throw new Error("Enter a valid lab slug, title, and scenario.");
   const { supabase, user } = await facilitatorClient();
@@ -189,6 +191,7 @@ export async function createFacilitatorLab(formData: FormData) {
     title: input.data.title,
     scenario: input.data.scenario,
     dataset_path: `facilitators/${user.id}/${crypto.randomUUID()}/dataset.json`,
+    submission_required: input.data.submissionRequired,
     published: false,
     review_status: "draft",
   });
@@ -202,17 +205,20 @@ export async function updateFacilitatorLab(formData: FormData) {
     labId: z.string().uuid(),
     title: z.string().min(2).max(160),
     scenario: z.string().min(1).max(10000),
+    submissionRequired: z.boolean(),
   }).safeParse({
     courseId: formText(formData, "courseId"),
     labId: formText(formData, "labId"),
     title: formText(formData, "title"),
     scenario: formText(formData, "scenario"),
+    submissionRequired: formData.get("submissionRequired") === "on",
   });
   if (!input.success) throw new Error("Enter a valid lab title and scenario.");
   const { supabase } = await facilitatorClient();
   const { error } = await supabase.from("labs").update({
     title: input.data.title,
     scenario: input.data.scenario,
+    submission_required: input.data.submissionRequired,
   }).eq("id", input.data.labId);
   if (error) throw new Error(`Could not update lab: ${error.message}`);
   revalidatePath(`/facilitator/courses/${input.data.courseId}`);

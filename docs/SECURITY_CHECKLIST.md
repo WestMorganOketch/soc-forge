@@ -14,10 +14,12 @@
 - [x] TypeScript, ESLint, Vitest, and production build are run for the current phase.
 - [x] Lesson completion is enforced by database RPCs: server-observed elapsed time, every Markdown section acknowledged, and a 70% server-graded checkpoint are required. Direct learner writes to `lesson_progress` are revoked; checkpoint answers and submitted responses are salted digests/private material.
 - [x] PGlite exercises hierarchy constraints, repeat application of the lesson-gates migration, direct-write denial, reading-time/section/quiz gates, hashed answer storage, and cohort-scoped week overrides.
+- [x] Artifact submissions require an active learner and a matching active cohort assignment to a published submission-enabled lab. PGlite verifies learner-only submission, facilitator-only cohort review, admin visibility, private-file RLS, immutable submitted content, grading bounds, and an audit event. Uploads are limited to UTF-8 text/Markdown, PDF, PNG, or JPEG and 10 MB; downloads use short-lived signed URLs after an RLS-protected lookup.
 
 ## Manual or environment-dependent checks
 
 - [ ] Apply migrations and run retained pgTAP tests against local Supabase/PostgreSQL. Docker and the Supabase CLI are not available in this environment.
+- [ ] Exercise a real Supabase Storage upload/download and learner-to-facilitator grading flow after applying `202612040001_artifact_submissions.sql`; PGlite verifies PostgreSQL policies but does not implement the Storage API.
 - [x] All 6 Playwright checks pass against the configured E2E accounts after applying `202612030001_lesson_completion_gates.sql` and reseeding. The learner path assertion verifies the week/root/sub-module/first-lesson hierarchy with exact accessible names. Keep dedicated E2E credentials in `.env.local` or CI secrets; quote local password values containing dotenv comment/expansion syntax, and never use production accounts.
 - [ ] Complete keyboard-only and screen-reader checks, including focus order, zoom/reflow, contrast, and error announcements. Existing pages use semantic headings, labels, landmarks, and status text, but this is not a substitute for assistive-technology testing.
 - [ ] Measure deployed Core Web Vitals and load behavior with representative content and data. The local Next.js production build currently reports a largest route First Load JS of about 197 kB; no hosted Lighthouse or load test has been run.

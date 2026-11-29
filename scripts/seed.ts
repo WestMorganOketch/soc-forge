@@ -364,6 +364,7 @@ for (const pathSeed of coursePaths) {
           points: 100,
           tags: labSeed.tags,
           attack_ids: labSeed.attackIds,
+          submission_required: labSeed.submissionRequired,
           display_order: labIndex + 1,
           published: true,
         }, { onConflict: "module_id,slug" }).select("id").single(),

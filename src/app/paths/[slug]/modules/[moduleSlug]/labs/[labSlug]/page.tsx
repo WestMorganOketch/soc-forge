@@ -7,6 +7,7 @@ import { DatasetConsole } from "@/components/labs/dataset-console";
 import { HintCard } from "@/components/labs/hint-card";
 import { SimulatedTerminal } from "@/components/labs/simulated-terminal";
 import { LabWorkbench } from "@/components/labs/lab-workbench";
+import { ArtifactSubmissionForm } from "@/components/artifacts/artifact-submission-form";
 import { createClient } from "@/lib/supabase/server";
 import { myProfileSchema } from "@/lib/schemas/profile";
 import { z } from "zod";
@@ -50,7 +51,7 @@ export default async function LabPage({
 
   const { data: lab, error: labError } = await supabase
     .from("labs")
-    .select("id, module_id, slug, title, scenario, objectives, dataset_path, difficulty, estimated_minutes, points, tags, attack_ids")
+    .select("id, module_id, slug, title, scenario, objectives, dataset_path, difficulty, estimated_minutes, points, tags, attack_ids, submission_required")
     .eq("module_id", module.id)
     .eq("slug", labSlug)
     .eq("published", true)
@@ -86,6 +87,35 @@ export default async function LabPage({
   const objectives = z.array(z.string()).parse(lab.objectives);
   const tags = z.array(z.string()).parse(lab.tags);
   const attackIds = z.array(z.string()).parse(lab.attack_ids);
+
+  let eligibleCohorts: { id: string; title: string }[] = [];
+  let artifactSubmissions: {
+    id: string;
+    status: string;
+    score: number | null;
+    feedback: string | null;
+    file_name: string | null;
+    content_text: string | null;
+    submitted_at: string;
+  }[] = [];
+  if (lab.submission_required && profile.role === "learner" && !profile.suspended_at) {
+    const [{ data: cohortRows, error: cohortsError }, { data: submissionRows, error: submissionsError }] = await Promise.all([
+      supabase.rpc("get_my_lab_submission_cohorts", { p_lab_id: lab.id }),
+      supabase.from("artifact_submissions")
+        .select("id,status,score,feedback,file_name,content_text,submitted_at")
+        .eq("learner_id", user.id)
+        .eq("lab_id", lab.id)
+        .order("submitted_at", { ascending: false })
+        .limit(10),
+    ]);
+    if (cohortsError) throw new Error(`Could not load eligible submission cohorts: ${cohortsError.message}`);
+    if (submissionsError) throw new Error(`Could not load your artifact submissions: ${submissionsError.message}`);
+    eligibleCohorts = z.array(z.object({
+      cohort_id: z.string().uuid(),
+      cohort_title: z.string(),
+    })).parse(cohortRows ?? []).map((cohort) => ({ id: cohort.cohort_id, title: cohort.cohort_title }));
+    artifactSubmissions = submissionRows ?? [];
+  }
 
   const solved = Boolean(solves);
   const solvedQuestions = new Set((correctAttempts ?? []).map((attempt) => attempt.question_id));
@@ -181,6 +211,15 @@ export default async function LabPage({
               {hints.length === 0 && <p className="text-sm text-forge-muted">No hints are available.</p>}
             </div>
           </section>
+
+          {lab.submission_required && profile.role === "learner" && !profile.suspended_at && (
+            eligibleCohorts.length
+              ? <ArtifactSubmissionForm labId={lab.id} cohorts={eligibleCohorts} submissions={artifactSubmissions} />
+              : <section className="rounded-xl border border-forge-line bg-forge-panel p-5" aria-labelledby="artifact-submission-title">
+                  <h2 id="artifact-submission-title" className="font-semibold">Cohort deliverable</h2>
+                  <p className="mt-2 text-sm text-forge-muted">This lab requires a cohort assignment before you can submit an artifact.</p>
+                </section>
+          )}
 
           {solutionMarkdown && (
             <section className="rounded-xl border border-forge-mint/30 bg-forge-mint/5 p-5" aria-labelledby="solution-title">

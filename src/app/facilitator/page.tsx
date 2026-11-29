@@ -13,6 +13,7 @@ import { myProfileSchema } from "@/lib/schemas/profile";
 import { getAuthUserOrThrow } from "@/lib/supabase/auth-user";
 import { PortalFrame } from "@/components/portals/portal-frame";
 import { Heatmap, StatCard } from "@/components/portals/visuals";
+import { ArtifactReviewForm } from "@/components/artifacts/artifact-review-form";
 import { BookOpenCheck, ClipboardCheck, Users } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -46,6 +47,26 @@ export default async function FacilitatorPage() {
   if (cohortsError) throw new Error(`Could not load your cohorts: ${cohortsError.message}`);
 
   const cohortIds = (cohorts ?? []).map((cohort) => cohort.id);
+  const { data: pendingArtifacts, error: pendingArtifactsError } = cohortIds.length
+    ? await supabase.from("artifact_submissions")
+        .select("id,cohort_id,learner_id,lab_id,file_path,file_name,content_text,submitted_at")
+        .in("cohort_id", cohortIds)
+        .eq("status", "submitted")
+        .order("submitted_at", { ascending: true })
+        .limit(30)
+    : { data: [], error: null };
+  if (pendingArtifactsError) throw new Error(`Could not load artifact review queue: ${pendingArtifactsError.message}`);
+  const submissionLearnerIds = [...new Set((pendingArtifacts ?? []).map((submission) => submission.learner_id))];
+  const submissionLabIds = [...new Set((pendingArtifacts ?? []).map((submission) => submission.lab_id))];
+  const [{ data: submissionProfiles, error: submissionProfilesError }, { data: submissionLabs, error: submissionLabsError }] = pendingArtifacts?.length
+    ? await Promise.all([
+        supabase.from("profiles").select("id,username,display_name").in("id", submissionLearnerIds),
+        supabase.from("labs").select("id,title").in("id", submissionLabIds),
+      ])
+    : [{ data: [], error: null }, { data: [], error: null }];
+  if (submissionProfilesError) throw new Error(`Could not load artifact submitter names: ${submissionProfilesError.message}`);
+  if (submissionLabsError) throw new Error(`Could not load artifact lab titles: ${submissionLabsError.message}`);
+
   const { data: members, error: membersError } = cohortIds.length
     ? await supabase.from("cohort_members").select("cohort_id,user_id").in("cohort_id", cohortIds)
     : { data: [], error: null };
@@ -214,7 +235,35 @@ export default async function FacilitatorPage() {
           <article className="portal-card">
             <p className="portal-overline">Review queue</p>
             <h2 className="mt-2 text-lg font-semibold">Artifact submissions</h2>
-            <p className="mt-2 text-sm text-forge-muted">Artifact submission review will appear here when learner deliverables are enabled.</p>
+            <ul className="mt-3 space-y-4">
+              {(pendingArtifacts ?? []).map((submission) => {
+                const learner = (submissionProfiles ?? []).find((profile) => profile.id === submission.learner_id);
+                const lab = (submissionLabs ?? []).find((item) => item.id === submission.lab_id);
+                const cohort = (cohorts ?? []).find((item) => item.id === submission.cohort_id);
+                return (
+                  <li key={submission.id} className="rounded-lg border border-forge-line bg-forge-base p-4">
+                    <div className="flex flex-wrap justify-between gap-2 text-sm">
+                      <strong>{learner?.display_name || learner?.username || "Learner"}</strong>
+                      <time className="text-xs text-forge-muted">{new Date(submission.submitted_at).toLocaleString()}</time>
+                    </div>
+                    <p className="mt-1 text-xs text-forge-muted">{cohort?.title ?? "Cohort"} · {lab?.title ?? "Lab artifact"}</p>
+                    {submission.file_name && (
+                      <a className="mt-2 inline-block text-sm text-forge-cyan underline" href={`/api/artifact-submissions/${submission.id}/download`}>
+                        Download {submission.file_name}
+                      </a>
+                    )}
+                    {submission.content_text && (
+                      <details className="mt-2">
+                        <summary className="cursor-pointer text-xs text-forge-cyan">Read submitted report</summary>
+                        <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words text-xs text-slate-200">{submission.content_text}</pre>
+                      </details>
+                    )}
+                    <ArtifactReviewForm submissionId={submission.id} />
+                  </li>
+                );
+              })}
+              {!pendingArtifacts?.length && <li className="rounded-lg border border-dashed border-forge-line p-4 text-sm text-forge-muted">No submissions are waiting for review.</li>}
+            </ul>
           </article>
         </div>
       </section>

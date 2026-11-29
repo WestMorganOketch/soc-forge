@@ -57,7 +57,7 @@ export default async function FacilitatorCourseBuilder({
   const [{ data: lessons, error: lessonsError }, { data: labs, error: labsError }] = moduleIds.length
     ? await Promise.all([
         supabase.from("lessons").select("id,module_id,title,body_markdown,review_status").in("module_id", moduleIds).eq("author_id", user.id),
-        supabase.from("labs").select("id,module_id,title,scenario,dataset_path,review_status,published").in("module_id", moduleIds).eq("author_id", user.id),
+        supabase.from("labs").select("id,module_id,title,scenario,dataset_path,review_status,published,submission_required").in("module_id", moduleIds).eq("author_id", user.id),
       ])
     : [{ data: [], error: null }, { data: [], error: null }];
   if (lessonsError) throw new Error(`Could not load course lessons: ${lessonsError.message}`);
@@ -157,6 +157,7 @@ export default async function FacilitatorCourseBuilder({
                   <label className="block text-sm">Title<input name="title" required className="mt-1 min-h-9 w-full rounded border border-forge-line bg-forge-base px-2" /></label>
                   <label className="block text-sm">Slug<input name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" className="mt-1 min-h-9 w-full rounded border border-forge-line bg-forge-base px-2" /></label>
                   <MarkdownEditor name="scenario" label="Scenario Markdown" />
+                  <label className="flex items-center gap-2 text-sm"><input name="submissionRequired" type="checkbox" className="accent-cyan-400" />Require a cohort artifact submission</label>
                   <button className="min-h-9 rounded bg-forge-mint px-3 text-sm font-semibold text-forge-base">Save lab draft</button>
                 </form>
               </div>
@@ -188,6 +189,7 @@ export default async function FacilitatorCourseBuilder({
                         <input type="hidden" name="courseId" value={course.id} /><input type="hidden" name="labId" value={lab.id} />
                         <label className="block text-xs">Lab title<input name="title" defaultValue={lab.title} required className="mt-1 min-h-9 w-full rounded border border-forge-line bg-forge-base px-2 text-sm" /></label>
                         <MarkdownEditor name="scenario" label="Scenario Markdown" defaultValue={lab.scenario} />
+                        <label className="flex items-center gap-2 text-xs"><input name="submissionRequired" type="checkbox" defaultChecked={lab.submission_required} className="accent-cyan-400" />Require cohort artifact submission</label>
                         <button className="rounded border border-forge-line px-3 py-2 text-xs text-forge-mint">Save lab</button>
                       </form>
                       {(cohorts ?? []).length > 0 && course.published && module.published && lab.published && <form action={assignCohortWork} className="mt-3 flex flex-wrap gap-2"><input type="hidden" name="targetType" value="lab" /><input type="hidden" name="targetId" value={lab.id} /><label htmlFor={`lab-cohort-${lab.id}`} className="sr-only">Assign lab to cohort</label><select id={`lab-cohort-${lab.id}`} name="cohortId" className="min-h-9 rounded border border-forge-line bg-forge-base px-2 text-xs">{(cohorts ?? []).map((cohort) => <option key={cohort.id} value={cohort.id}>{cohort.title}</option>)}</select><label htmlFor={`lab-due-${lab.id}`} className="sr-only">Optional lab deadline</label><input id={`lab-due-${lab.id}`} type="datetime-local" name="dueAt" className="min-h-9 rounded border border-forge-line bg-forge-base px-2 text-xs" /><button className="rounded border border-forge-line px-3 text-xs text-forge-mint">Assign lab</button></form>}

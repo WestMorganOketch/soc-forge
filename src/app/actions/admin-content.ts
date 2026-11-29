@@ -130,6 +130,7 @@ export async function saveAdminLab(formData: FormData) {
     datasetPath: z.string().min(1).max(500),
     points: z.coerce.number().int().min(0).max(10000),
     published: publishedSchema,
+    submissionRequired: z.boolean(),
   }).safeParse({
     id: text(formData, "id") || undefined,
     moduleId: text(formData, "moduleId"),
@@ -139,11 +140,13 @@ export async function saveAdminLab(formData: FormData) {
     datasetPath: text(formData, "datasetPath"),
     points: text(formData, "points"),
     published: text(formData, "published"),
+    submissionRequired: formData.get("submissionRequired") === "on",
   });
   if (!parsed.success) throw new Error("Enter valid lab content and a dataset storage path.");
   const { supabase, user } = await adminClient();
   const content = { module_id: parsed.data.moduleId, slug: parsed.data.slug, title: parsed.data.title,
     scenario: parsed.data.scenario, dataset_path: parsed.data.datasetPath, points: parsed.data.points,
+    submission_required: parsed.data.submissionRequired,
     published: parsed.data.published,
     review_status: parsed.data.published ? "published" as const : "draft" as const };
   const { error } = parsed.data.id

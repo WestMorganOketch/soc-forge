@@ -15,6 +15,9 @@ describe("published course catalog", () => {
     expect(intermediate?.modules.reduce((count, module) => count + module.lessons.length, 0)).toBeGreaterThanOrEqual(24);
     expect(foundations?.modules.reduce((count, module) => count + module.labs.length, 0)).toBe(12);
     expect(intermediate?.modules.reduce((count, module) => count + module.labs.length, 0)).toBe(14);
+    const capstoneSubmissionLab = intermediate?.modules.flatMap((module) => module.labs)
+      .find((lab) => lab.slug === "capstone-scope-and-response");
+    expect(capstoneSubmissionLab?.submissionRequired).toBe(true);
 
     for (const path of coursePaths) {
       for (const moduleSeed of path.modules) {

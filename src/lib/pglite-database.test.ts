@@ -25,6 +25,7 @@ const ids = {
   solution: "00000000-0000-4000-8000-000000000352",
   cohort: "00000000-0000-4000-8000-000000000361",
   overrideCohort: "00000000-0000-4000-8000-000000000362",
+  artifactSubmission: "00000000-0000-4000-8000-000000000364",
   weekTwoModule: "00000000-0000-4000-8000-000000000371",
   weekTwoLesson: "00000000-0000-4000-8000-000000000372",
 };
@@ -166,8 +167,8 @@ The second section explains the same safe, defensive workflow.', true, '${ids.fa
       ('${ids.checkpointOne}', '${ids.lesson}', 'Which option is correct?', '[{"id":"yes","text":"Correct"},{"id":"no","text":"Incorrect"}]', 1),
       ('${ids.checkpointTwo}', '${ids.lesson}', 'Which option is correct?', '[{"id":"yes","text":"Correct"},{"id":"no","text":"Incorrect"}]', 2),
       ('${ids.checkpointThree}', '${ids.lesson}', 'Which option is correct?', '[{"id":"yes","text":"Correct"},{"id":"no","text":"Incorrect"}]', 3);
-    insert into public.labs (id, module_id, slug, title, scenario, dataset_path, published, points, author_id, review_status)
-    values ('${ids.lab}', '${ids.module}', 'pglite-lab', 'PGlite Lab', 'Fixture scenario.', 'facilitators/${ids.facilitator}/${ids.lab}/dataset.json', true, 100, '${ids.facilitator}', 'published');
+    insert into public.labs (id, module_id, slug, title, scenario, dataset_path, published, points, author_id, review_status, submission_required)
+    values ('${ids.lab}', '${ids.module}', 'pglite-lab', 'PGlite Lab', 'Fixture scenario.', 'facilitators/${ids.facilitator}/${ids.lab}/dataset.json', true, 100, '${ids.facilitator}', 'published', true);
     insert into public.lab_questions (id, lab_id, prompt, answer_type, author_id, review_status)
     values ('${ids.question}', '${ids.lab}', 'Which synthetic indicator is present?', 'exact', '${ids.facilitator}', 'published');
     insert into public.lab_solutions (id, lab_id, solution_markdown, author_id, review_status)
@@ -176,6 +177,8 @@ The second section explains the same safe, defensive workflow.', true, '${ids.fa
     values ('${ids.cohort}', '${ids.facilitator}', 'PGlite Cohort', 'PGLITECOHORT');
     insert into public.cohort_members (cohort_id, user_id)
     values ('${ids.cohort}', '${ids.learner}');
+    insert into public.cohort_assignments (cohort_id, lab_id)
+    values ('${ids.cohort}', '${ids.lab}');
 
     insert into public.lesson_progress (user_id, lesson_id, completed_at)
     values ('${ids.learner}', '${ids.lesson}', now()), ('${ids.otherLearner}', '${ids.lesson}', now());
@@ -215,13 +218,17 @@ beforeAll(async () => {
       id text primary key,
       name text not null,
       public boolean not null default false,
-      file_size_limit bigint
+      file_size_limit bigint,
+      allowed_mime_types text[]
     );
     create table storage.objects (
       id uuid primary key default gen_random_uuid(),
       bucket_id text not null,
       name text not null
     );
+    alter table storage.objects enable row level security;
+    grant usage on schema storage to authenticated;
+    grant select, insert, update, delete on storage.objects to authenticated;
     create function auth.uid() returns uuid language sql stable
     as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     create function auth.role() returns text language sql stable
@@ -333,6 +340,70 @@ describe("PGlite Supabase migration verification", () => {
     `);
     expect(cohortProgress.rows).toHaveLength(1);
     expect(unrelatedProgress.rows).toHaveLength(0);
+  });
+
+  it("isolates artifact submissions to the learner and cohort facilitator and audits grading", async () => {
+    const artifactPath = `${ids.learner}/${ids.cohort}/${ids.lab}/sample.pdf`;
+    await asRoleAndCommit("authenticated", ids.learner,
+      `insert into storage.objects(bucket_id, name) values ('artifacts', '${artifactPath}')`,
+    );
+    await asRoleAndCommit("authenticated", ids.learner, `
+      insert into public.artifact_submissions
+        (id, learner_id, cohort_id, lab_id, file_path, file_name, media_type)
+      values
+        ('${ids.artifactSubmission}', '${ids.learner}', '${ids.cohort}', '${ids.lab}',
+         '${artifactPath}', 'sample.pdf', 'application/pdf');
+    `);
+
+    const learnerRows = await asRole("authenticated", ids.learner, `
+      select id from public.artifact_submissions
+    `);
+    const facilitatorRows = await asRole("authenticated", ids.facilitator, `
+      select id from public.artifact_submissions
+    `);
+    const otherFacilitatorRows = await asRole("authenticated", ids.otherFacilitator, `
+      select id from public.artifact_submissions
+    `);
+    const adminRows = await asRole("authenticated", ids.admin, `
+      select id from public.artifact_submissions
+    `);
+    expect(learnerRows.rows.map((row) => row.id)).toEqual([ids.artifactSubmission]);
+    expect(facilitatorRows.rows.map((row) => row.id)).toEqual([ids.artifactSubmission]);
+    expect(otherFacilitatorRows.rows).toHaveLength(0);
+    expect(adminRows.rows).toHaveLength(1);
+
+    const facilitatorFile = await asRole("authenticated", ids.facilitator, `
+      select name from storage.objects where bucket_id = 'artifacts'
+    `);
+    const unrelatedFile = await asRole("authenticated", ids.otherFacilitator, `
+      select name from storage.objects where bucket_id = 'artifacts'
+    `);
+    expect(facilitatorFile.rows.map((row) => row.name)).toEqual([artifactPath]);
+    expect(unrelatedFile.rows).toHaveLength(0);
+    await expect(asRoleAndCommit("authenticated", ids.facilitator, `
+      insert into public.artifact_submissions
+        (learner_id, cohort_id, lab_id, content_text)
+      values ('${ids.otherLearner}', '${ids.cohort}', '${ids.lab}', 'forged');
+    `)).rejects.toThrow();
+
+    await expect(asRoleAndCommit("authenticated", ids.facilitator, `
+      update public.artifact_submissions
+      set content_text = 'Changed after submission', status = 'reviewed', score = 100,
+          feedback = 'Altered', reviewed_by = '${ids.facilitator}'
+      where id = '${ids.artifactSubmission}';
+    `)).rejects.toThrow("immutable artifact submissions");
+    await asRoleAndCommit("authenticated", ids.facilitator, `
+      update public.artifact_submissions
+      set status = 'reviewed', score = 88, feedback = 'Clear evidence and sound reasoning.',
+          reviewed_by = '${ids.facilitator}'
+      where id = '${ids.artifactSubmission}';
+    `);
+    const audit = await db.query<{ action: string; score: number }>(`
+      select action, (metadata ->> 'score')::int as score
+      from public.admin_audit_log
+      where entity_type = 'artifact_submission' and entity_id = '${ids.artifactSubmission}'
+    `);
+    expect(audit.rows).toEqual([{ action: "artifact_submission_reviewed", score: 88 }]);
   });
 
   it("keeps week and sub-module hierarchy within the same learning path", async () => {
@@ -689,10 +760,10 @@ Synthetic second-week lesson for verifying progression and cohort overrides.', t
   });
 
   it("queues idempotent deadline reminders and weekly cohort digests", async () => {
-    const assignmentId = "00000000-0000-4000-8000-000000000371";
     await asPrivilegedClaimExec(ids.admin, `
-      insert into public.cohort_assignments(id, cohort_id, lab_id, due_at)
-      values ('${assignmentId}', '${ids.cohort}', '${ids.lab}', now() + interval '12 hours');
+      update public.cohort_assignments
+      set due_at = now() + interval '12 hours'
+      where cohort_id = '${ids.cohort}' and lab_id = '${ids.lab}';
     `);
     const reminders = await asRoleAndCommit<{ enqueue_assignment_deadline_reminders: number }>(
       "service_role",

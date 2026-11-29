@@ -45,7 +45,7 @@ export default async function AdminContentPage() {
     supabase.from("learning_paths").select("id,slug,title,description,published,review_status").order("display_order"),
     supabase.from("modules").select("id,path_id,slug,title,summary,published,review_status").order("display_order"),
     supabase.from("lessons").select("id,module_id,slug,title,body_markdown,published,review_status").order("display_order"),
-    supabase.from("labs").select("id,module_id,slug,title,scenario,dataset_path,points,published,review_status").order("display_order"),
+    supabase.from("labs").select("id,module_id,slug,title,scenario,dataset_path,points,published,review_status,submission_required").order("display_order"),
     supabase.from("lab_questions").select("id,lab_id,prompt,answer_type,points,review_status").order("display_order"),
     supabase.from("lab_hints").select("id,lab_id,display_order,point_cost,review_status").order("display_order"),
     supabase.from("lab_solutions").select("lab_id,solution_markdown,review_status"),
@@ -157,6 +157,7 @@ export default async function AdminContentPage() {
                             <MarkdownEditor name="scenario" label="Scenario Markdown" />
                             <label className="block text-xs">Dataset storage path<input name="datasetPath" required defaultValue={`admin/${module.id}/dataset.json`} className="mt-1 min-h-9 w-full rounded border border-forge-line bg-forge-base px-2" /></label>
                             <label className="block text-xs">Points<input name="points" type="number" min={0} defaultValue={100} className="mt-1 min-h-9 w-full rounded border border-forge-line bg-forge-base px-2" /></label>
+                            <label className="flex items-center gap-2 text-xs"><input name="submissionRequired" type="checkbox" />Require cohort artifact submission</label>
                             <div className="flex items-center gap-2"><select name="published" className="min-h-9 rounded border border-forge-line bg-forge-base px-2 text-xs"><option value="false">Draft</option><option value="true">Published</option></select><button className="rounded bg-forge-mint px-3 py-2 text-xs font-semibold text-forge-base">Create lab</button></div>
                           </form>
                           {moduleLabs.map((lab) => {
@@ -170,6 +171,7 @@ export default async function AdminContentPage() {
                                 <MarkdownEditor name="scenario" label="Scenario Markdown" defaultValue={lab.scenario} />
                                 <label className="block text-xs">Dataset path<input name="datasetPath" defaultValue={lab.dataset_path} required className="mt-1 min-h-9 w-full rounded border border-forge-line bg-forge-base px-2" /></label>
                                 <label className="block text-xs">Points<input name="points" type="number" min={0} defaultValue={lab.points} className="mt-1 min-h-9 w-full rounded border border-forge-line bg-forge-base px-2" /></label>
+                                <label className="flex items-center gap-2 text-xs"><input name="submissionRequired" type="checkbox" defaultChecked={lab.submission_required} />Require cohort artifact submission</label>
                                 <div className="flex items-center gap-2"><select name="published" defaultValue={String(lab.published)} className="min-h-9 rounded border border-forge-line bg-forge-base px-2 text-xs"><option value="false">Draft</option><option value="true">Published</option></select><button className="rounded border border-forge-line px-3 py-2 text-xs text-forge-mint">Save lab</button></div>
                               </form>
                               <form action={uploadAdminDataset} encType="multipart/form-data" className="mt-3 flex flex-wrap items-center gap-2"><input type="hidden" name="labId" value={lab.id} /><label className="text-xs">Upload JSON dataset<input type="file" name="dataset" accept=".json,application/json" required className="ml-2 max-w-52" /></label><button className="rounded border border-forge-line px-3 py-2 text-xs text-forge-mint">Upload</button></form>
