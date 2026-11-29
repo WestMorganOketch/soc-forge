@@ -6,6 +6,7 @@ import { AnswerForm } from "@/components/labs/answer-form";
 import { DatasetConsole } from "@/components/labs/dataset-console";
 import { HintCard } from "@/components/labs/hint-card";
 import { SimulatedTerminal } from "@/components/labs/simulated-terminal";
+import { LabWorkbench } from "@/components/labs/lab-workbench";
 import { createClient } from "@/lib/supabase/server";
 import { myProfileSchema } from "@/lib/schemas/profile";
 import { z } from "zod";
@@ -123,8 +124,8 @@ export default async function LabPage({
         </div>
       </header>
 
-      <div className="grid gap-8 py-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(18rem,0.8fr)]">
-        <div className="space-y-7">
+      <div className="grid items-start gap-6 py-8 xl:grid-cols-[minmax(15rem,0.8fr)_minmax(0,1.8fr)_minmax(19rem,0.9fr)]">
+        <aside className="space-y-5 xl:sticky xl:top-6">
           <section className="rounded-xl border border-forge-line bg-forge-panel p-5 sm:p-6">
             <h2 className="text-lg font-semibold">Briefing</h2>
             <div className="mt-3 leading-7 text-slate-200">
@@ -136,10 +137,18 @@ export default async function LabPage({
             </ul>
             {attackIds.length > 0 && <p className="mt-5 text-xs text-forge-muted">ATT&amp;CK: {attackIds.join(", ")}</p>}
           </section>
+          <p className="rounded-lg border border-forge-line p-4 text-xs leading-5 text-forge-muted">
+            This lab uses invented identities, reserved example IP addresses, and synthetic logs. No real systems are involved.
+          </p>
+        </aside>
 
+        <div className="min-w-0 space-y-5">
           <DatasetConsole datasetUrl={datasetUrl.signedUrl} />
           <SimulatedTerminal datasetUrl={datasetUrl.signedUrl} />
+          <LabWorkbench datasetUrl={datasetUrl.signedUrl} />
+        </div>
 
+        <aside className="space-y-6 xl:sticky xl:top-6 xl:max-h-[calc(100vh-3rem)] xl:overflow-y-auto">
           <section aria-labelledby="questions-title" className="space-y-4">
             <div>
               <p className="text-xs font-semibold tracking-widest text-forge-mint">INVESTIGATION TASKS</p>
@@ -161,9 +170,7 @@ export default async function LabPage({
             })}
             {questions.length === 0 && <p className="rounded-lg border border-forge-line p-4 text-sm text-forge-muted">This lab has no published questions.</p>}
           </section>
-        </div>
 
-        <aside className="space-y-6">
           <section className="rounded-xl border border-forge-line bg-forge-panel p-5" aria-labelledby="hints-title">
             <h2 id="hints-title" className="text-lg font-semibold">Hints</h2>
             <p className="mt-2 text-sm leading-6 text-forge-muted">Each hint can be unlocked once. Costs are deducted from your available points.</p>
@@ -183,10 +190,6 @@ export default async function LabPage({
               </div>
             </section>
           )}
-
-          <p className="rounded-lg border border-forge-line p-4 text-xs leading-5 text-forge-muted">
-            This lab uses invented identities, reserved example IP addresses, and synthetic logs. No real systems are involved.
-          </p>
         </aside>
       </div>
     </main>
