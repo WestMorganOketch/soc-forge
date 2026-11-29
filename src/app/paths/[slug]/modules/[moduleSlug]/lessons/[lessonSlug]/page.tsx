@@ -135,14 +135,41 @@ export default async function LessonPage({
   const profile = myProfileSchema.parse(profileData);
   const isLearner = profile.role === "learner";
 
+  const { data: startData, error: startError } = isLearner
+    ? await supabase.rpc("start_lesson", { p_lesson_id: lesson.id })
+    : { data: null, error: null };
+  const isLockedByWeek = startError?.code === "42501"
+    && startError.message === "Complete the previous week before opening this content";
+  if (startError && !isLockedByWeek) throw new Error(`Could not start lesson: ${startError.message}`);
+
+  if (isLockedByWeek) {
+    return (
+      <main className="mx-auto min-h-screen max-w-4xl px-5 py-8 sm:px-8">
+        <nav aria-label="Breadcrumb" className="flex flex-wrap gap-2 text-sm text-forge-muted">
+          <Link href="/dashboard" className="hover:text-forge-mint">Dashboard</Link>
+          <span aria-hidden="true">/</span>
+          <Link href={`/paths/${path.slug}`} className="hover:text-forge-mint">{path.title}</Link>
+          <span aria-hidden="true">/</span>
+          <span>{lesson.title}</span>
+        </nav>
+        <section role="status" className="mt-10 rounded-2xl border border-amber-300/30 bg-forge-panel p-6 sm:p-8">
+          <p className="font-mono text-xs font-semibold tracking-widest text-amber-200">WEEK LOCKED</p>
+          <h1 className="mt-3 text-3xl font-semibold">{lesson.title}</h1>
+          <p className="mt-4 max-w-2xl leading-7 text-slate-200">
+            Complete all lessons and labs in the previous week before opening this lesson. Your facilitator may also unlock the week for your cohort.
+          </p>
+          <Link href={`/paths/${path.slug}`} className="mt-6 inline-flex min-h-11 items-center rounded-lg border border-amber-200/40 px-4 text-sm font-semibold text-amber-100 hover:bg-amber-200/10">
+            Review your path
+          </Link>
+        </section>
+      </main>
+    );
+  }
+
   const [
-    { data: startData, error: startError },
     { data: progress, error: progressError },
     { data: questionData, error: questionsError },
   ] = await Promise.all([
-    isLearner
-      ? supabase.rpc("start_lesson", { p_lesson_id: lesson.id })
-      : Promise.resolve({ data: null, error: null }),
     supabase.from("lesson_progress")
       .select("completed_at, time_spent_seconds, checkpoint_passed_at")
       .eq("user_id", user.id)
@@ -153,7 +180,6 @@ export default async function LessonPage({
       .eq("lesson_id", lesson.id)
       .order("display_order"),
   ]);
-  if (startError) throw new Error(`Could not start lesson: ${startError.message}`);
   if (progressError) throw new Error(`Could not load lesson progress: ${progressError.message}`);
   if (questionsError) throw new Error(`Could not load lesson checkpoint: ${questionsError.message}`);
   const start = isLearner

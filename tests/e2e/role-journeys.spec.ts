@@ -18,7 +18,7 @@ const credentials: Record<TestRole, Credentials> = {
   },
 };
 
-async function signIn(page: Page, account: Credentials) {
+async function signIn(page: Page, account: Credentials, waitForDashboard = true) {
   await page.goto("/login");
   await page.getByLabel("Email").fill(account.email);
   const passwordInput = page.getByLabel("Password");
@@ -40,7 +40,9 @@ async function signIn(page: Page, account: Credentials) {
   }
   expect(loginResponse.status()).toBe(200);
   await expect(page).toHaveURL(/\/dashboard$/, { timeout: 30_000 });
-  await expect(page.getByRole("heading", { name: /welcome back/i })).toBeVisible({ timeout: 30_000 });
+  if (waitForDashboard) {
+    await expect(page.getByRole("heading", { name: /welcome back/i })).toBeVisible({ timeout: 30_000 });
+  }
 }
 
 test("signed-out users are redirected from learner and staff routes", async ({ request, baseURL }) => {
@@ -64,6 +66,24 @@ test("login controls have accessible names", async ({ page }) => {
   await expect(page.getByLabel("Password")).toBeVisible();
   await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+});
+
+test("direct navigation to a locked lesson explains how to unlock it", async ({ page }) => {
+  test.setTimeout(90_000);
+  const account = credentials.learner;
+  if (!account.email || !account.password) {
+    test.skip(true, "Set E2E_LEARNER_EMAIL and E2E_LEARNER_PASSWORD to run this journey.");
+    return;
+  }
+  await signIn(page, account, false);
+  const response = await page.goto(
+    "/paths/soc-analyst-intermediate/modules/network-investigations/lessons/flow-analysis-and-scope",
+    { waitUntil: "domcontentloaded" },
+  );
+  expect(response?.status()).toBe(200);
+  await expect(page.getByText("WEEK LOCKED", { exact: true })).toBeVisible();
+  await expect(page.getByText(/complete all lessons and labs in the previous week/i)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Review your path" })).toBeVisible();
 });
 
 for (const role of ["learner", "facilitator", "admin"] as const) {
