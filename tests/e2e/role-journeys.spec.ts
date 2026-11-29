@@ -82,7 +82,14 @@ for (const role of ["learner", "facilitator", "admin"] as const) {
       const pathResponse = await page.goto("/paths/soc-foundations", { waitUntil: "domcontentloaded" });
       expect(pathResponse?.status()).toBe(200);
       await expect(page.getByRole("heading", { name: "SOC Foundations" })).toBeVisible();
-      await expect(page.getByRole("heading", { name: "How a SOC works" })).toBeVisible();
+      await expect(page.getByText("WEEK 01", { exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "How a SOC works", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "How a SOC works - Core", exact: true })).toBeVisible();
+      const firstLesson = page.locator(
+        'a[href="/paths/soc-foundations/modules/soc-operations-core/lessons/your-first-day-in-the-soc"]',
+      );
+      await expect(firstLesson).toHaveAccessibleName("Your first day in the SOC");
+      await expect(firstLesson).toBeVisible();
       await page.goto("/facilitator");
       await expect(page).toHaveURL(/\/dashboard\?error=forbidden/);
       await page.goto("/admin");
