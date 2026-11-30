@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { coursePaths, hintsForLab, questionsForLab, recordsForLab } from "../../scripts/course-content";
 
 describe("published course catalog", () => {
-  it("contains both complete eight-module paths with the required lesson and lab counts", () => {
+  it("contains both complete catalog paths with the required week, lesson, and lab counts", () => {
     expect(coursePaths.map((path) => path.slug)).toEqual([
       "soc-foundations",
       "soc-analyst-intermediate",
@@ -10,18 +10,19 @@ describe("published course catalog", () => {
 
     const [foundations, intermediate] = coursePaths;
     expect(foundations?.modules).toHaveLength(8);
-    expect(intermediate?.modules).toHaveLength(8);
+    expect(intermediate?.modules).toHaveLength(12);
     expect(foundations?.modules.reduce((count, module) => count + module.lessons.length, 0)).toBeGreaterThanOrEqual(24);
     expect(intermediate?.modules.reduce((count, module) => count + module.lessons.length, 0)).toBeGreaterThanOrEqual(24);
     expect(foundations?.modules.reduce((count, module) => count + module.labs.length, 0)).toBe(12);
     expect(intermediate?.modules.reduce((count, module) => count + module.labs.length, 0)).toBe(14);
+    expect(intermediate?.modules.map((module) => module.weekNumber)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
     const capstoneSubmissionLab = intermediate?.modules.flatMap((module) => module.labs)
       .find((lab) => lab.slug === "capstone-scope-and-response");
     expect(capstoneSubmissionLab?.submissionRequired).toBe(true);
 
     for (const path of coursePaths) {
       for (const moduleSeed of path.modules) {
-        expect(moduleSeed.lessons.length, `${path.slug}/${moduleSeed.slug} lessons`).toBeGreaterThanOrEqual(3);
+        expect(moduleSeed.lessons.length, `${path.slug}/${moduleSeed.slug} lessons`).toBeGreaterThanOrEqual(path.slug === "soc-analyst-intermediate" ? 1 : 3);
         expect(moduleSeed.title.length).toBeGreaterThan(5);
         expect(moduleSeed.summary.length).toBeGreaterThan(30);
         for (const lesson of moduleSeed.lessons) {

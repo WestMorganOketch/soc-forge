@@ -45,6 +45,45 @@ export type PathSeed = {
   modules: ModuleSeed[];
 };
 
+function buildTwelveWeekIntermediate(modules: ModuleSeed[]): ModuleSeed[] {
+  const splitModules = modules.slice(0, 4);
+  const remainingModules = modules.slice(4);
+  const weeks: ModuleSeed[] = [];
+
+  splitModules.forEach((moduleSeed, index) => {
+    const midpoint = Math.ceil(moduleSeed.lessons.length / 2);
+    const labMidpoint = Math.ceil(moduleSeed.labs.length / 2);
+    const firstWeek = index * 2 + 1;
+    weeks.push({
+      ...moduleSeed,
+      slug: `${moduleSeed.slug}-foundations`,
+      title: `${moduleSeed.title}: foundations`,
+      summary: `${moduleSeed.summary} Foundations and investigative framing.`,
+      weekNumber: firstWeek,
+      lessons: moduleSeed.lessons.slice(0, midpoint),
+      labs: moduleSeed.labs.slice(0, labMidpoint),
+    });
+    weeks.push({
+      ...moduleSeed,
+      slug: `${moduleSeed.slug}-applications`,
+      title: `${moduleSeed.title}: applications`,
+      summary: `${moduleSeed.summary} Applied analysis and defender decision-making.`,
+      weekNumber: firstWeek + 1,
+      lessons: moduleSeed.lessons.slice(midpoint),
+      labs: moduleSeed.labs.slice(labMidpoint),
+    });
+  });
+
+  remainingModules.forEach((moduleSeed, index) => {
+    weeks.push({
+      ...moduleSeed,
+      weekNumber: 9 + index,
+    });
+  });
+
+  return weeks;
+}
+
 function lesson(title: string, minutes: number, body: string): LessonSeed {
   return {
     title,
@@ -458,7 +497,7 @@ Close the loop with the reporting user or service owner when policy permits. Rec
     slug: "soc-analyst-intermediate",
     title: "SOC Analyst Intermediate",
     description: "Detection engineering, endpoint and network investigations, alert triage, threat intelligence, and incident response.",
-    modules: [
+    modules: buildTwelveWeekIntermediate([
       {
         slug: "detection-engineering",
         title: "Detection engineering",
@@ -713,7 +752,7 @@ Close with the decisions needed from service and incident owners. Keep technical
           lab("Capstone scope and response", "A second synthetic case combines a new identity session, an endpoint alert, and unusual egress. Separate correlated evidence from background maintenance before recommending containment.", "Identity, Endpoint, and Proxy", "CAPSTONE-02", "ops.analyst", "198.51.100.28", "A new session was followed by an unapproved script process and outbound transfer.", "The session identifier links the identity and endpoint records, but a scheduled backup is unrelated.", "The incident lead requested scoped evidence preservation and owner-approved containment.", "A signed backup process transferred its normal archive to the documented internal endpoint.", ["T1078", "T1059.001", "T1041"], ["capstone", "incident-response", "correlation"], "advanced", true),
         ],
       },
-    ],
+    ]),
   },
 ];
 

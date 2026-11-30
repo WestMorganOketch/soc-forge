@@ -299,6 +299,21 @@ for (const pathSeed of coursePaths) {
   const pathRow = seededPaths.find((candidate) => candidate.slug === pathSeed.slug);
   assertPresent(pathRow, `Could not find seeded path ${pathSeed.slug}`);
 
+  if (pathSeed.slug === "soc-analyst-intermediate") {
+    const activeSlugs = new Set(pathSeed.modules.map((moduleSeed) => moduleSeed.slug));
+    const existingModules = await ensure(
+      supabase.from("modules").select("id, slug").eq("path_id", pathRow.id),
+      "Could not inspect existing Intermediate modules",
+    );
+    const staleModules = (existingModules ?? []).filter((module) => !activeSlugs.has(module.slug));
+    for (const staleModule of staleModules) {
+      await ensure(
+        supabase.from("modules").update({ published: false }).eq("id", staleModule.id),
+        `Could not retire stale Intermediate module ${staleModule.slug}`,
+      );
+    }
+  }
+
   for (const [moduleIndex, moduleSeed] of pathSeed.modules.entries()) {
     const moduleRow = await ensure(
       supabase.from("modules").upsert({
