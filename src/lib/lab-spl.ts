@@ -77,9 +77,16 @@ export function compileSplQuery(input: string, columns: string[]) {
   let projection: string[] | null = null;
   let orderBy: string | null = null;
   let limit = MAX_ROWS;
+  let headSeen = false;
 
   for (const [index, rawStage] of stages.entries()) {
     const stage = rawStage.trim();
+    if (headSeen && !/^table(?:\s|$)|^head(?:\s|$)/i.test(stage)) {
+      throw new Error("head must come after filters, sorting, and aggregations.");
+    }
+    if (orderBy && !/^table(?:\s|$)|^head(?:\s|$)/i.test(stage)) {
+      throw new Error("sort must come after filters and transformations and appear only once.");
+    }
     if (projection && !/^sort(?:\s|$)|^head(?:\s|$)/i.test(stage)) {
       throw new Error("table must come after filters and transformations.");
     }
@@ -138,6 +145,7 @@ export function compileSplQuery(input: string, columns: string[]) {
       const requested = Number(head[1]);
       if (requested < 1 || requested > MAX_ROWS) throw new Error("head must be between 1 and 100.");
       limit = Math.min(limit, requested);
+      headSeen = true;
       continue;
     }
 
