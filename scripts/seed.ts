@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import { config } from "dotenv";
 import { coursePaths, hintsForLab, questionsForLab, recordsForLab, solutionForLab } from "./course-content";
+import { prepareIntermediateReseed } from "./seed-reconciliation";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 config({ path: join(root, ".env") });
@@ -300,18 +301,24 @@ for (const pathSeed of coursePaths) {
   assertPresent(pathRow, `Could not find seeded path ${pathSeed.slug}`);
 
   if (pathSeed.slug === "soc-analyst-intermediate") {
-    const activeSlugs = new Set(pathSeed.modules.map((moduleSeed) => moduleSeed.slug));
-    const existingModules = await ensure(
-      supabase.from("modules").select("id, slug").eq("path_id", pathRow.id),
-      "Could not inspect existing Intermediate modules",
-    );
-    const staleModules = (existingModules ?? []).filter((module) => !activeSlugs.has(module.slug));
-    for (const staleModule of staleModules) {
-      await ensure(
-        supabase.from("modules").update({ published: false }).eq("id", staleModule.id),
-        `Could not retire stale Intermediate module ${staleModule.slug}`,
-      );
-    }
+    await prepareIntermediateReseed(pathRow.id, {
+      listModules: async (pathId) => ensure(
+        supabase.from("modules").select("id, slug").eq("path_id", pathId),
+        "Could not inspect existing Intermediate modules",
+      ),
+      retireLessons: async (moduleId) => ensureOk(
+        supabase.from("lessons").update({ published: false }).eq("module_id", moduleId),
+        `Could not retire lessons for stale Intermediate module ${moduleId}`,
+      ),
+      retireLabs: async (moduleId) => ensureOk(
+        supabase.from("labs").update({ published: false }).eq("module_id", moduleId),
+        `Could not retire labs for stale Intermediate module ${moduleId}`,
+      ),
+      retireModule: async (moduleId) => ensureOk(
+        supabase.from("modules").update({ published: false, week_number: null }).eq("id", moduleId),
+        `Could not retire stale Intermediate module ${moduleId}`,
+      ),
+    });
   }
 
   for (const [moduleIndex, moduleSeed] of pathSeed.modules.entries()) {
