@@ -93,10 +93,20 @@ export function ArtifactSubmissionForm({
             Or attach a file
             <input name="artifact" type="file" accept=".txt,.md,.pdf,.png,.jpg,.jpeg,text/plain,text/markdown,application/pdf,image/png,image/jpeg" className="mt-2 block w-full text-xs text-forge-muted" />
           </label>
-          <button disabled={pending || cohorts.length === 0} className="min-h-10 rounded-lg bg-forge-cyan px-4 text-sm font-semibold text-forge-base disabled:opacity-50">
+          <button
+            disabled={pending || cohorts.length === 0}
+            aria-describedby="artifact-submission-status"
+            className="min-h-10 rounded-lg bg-forge-cyan px-4 text-sm font-semibold text-forge-base disabled:opacity-50"
+          >
             {pending ? "Submitting…" : "Submit for review"}
           </button>
-          <p aria-live="polite" className={`text-sm ${state.status === "error" ? "text-rose-300" : "text-forge-mint"}`}>{state.message}</p>
+          <p id="artifact-submission-status" aria-live="polite" className={`text-sm ${state.status === "error" ? "text-rose-300" : "text-forge-mint"}`}>
+            {cohorts.length === 0
+              ? "Join or be assigned to a cohort before submitting."
+              : pending
+                ? "Uploading and validating your submission."
+                : state.message}
+          </p>
         </form>
       )}
     </section>

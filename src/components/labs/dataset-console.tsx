@@ -151,8 +151,16 @@ export function DatasetConsole({ datasetUrl }: { datasetUrl: string }) {
           Supported: search, where, stats count by, sort, head, table, timechart-lite, and rex-lite. Queries run locally against synthetic data.
         </p>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-forge-muted">{rowCount} records · DuckDB-WASM runs in this browser.</p>
-          <button type="button" onClick={() => void runQuery()} disabled={!ready} className="min-h-10 rounded-lg bg-forge-mint px-4 text-sm font-medium text-forge-base disabled:opacity-50">
+          <p id="lab-query-status" className="text-xs text-forge-muted">
+            {!ready ? message : `${rowCount} records · DuckDB-WASM runs in this browser.`}
+          </p>
+          <button
+            type="button"
+            onClick={() => void runQuery()}
+            disabled={!ready}
+            aria-describedby="lab-query-status"
+            className="min-h-10 rounded-lg bg-forge-mint px-4 text-sm font-medium text-forge-base disabled:opacity-50"
+          >
             Run search
           </button>
         </div>

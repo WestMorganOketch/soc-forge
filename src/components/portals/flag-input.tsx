@@ -28,11 +28,23 @@ export function FlagInput({
           disabled={disabled || accepted}
           placeholder="FLAG{your_finding}"
         />
-        <button type="submit" disabled={disabled || accepted || !value.trim()}>
+        <button
+          type="submit"
+          disabled={disabled || accepted || !value.trim()}
+          aria-describedby="mission-flag-status"
+        >
           {accepted ? "Accepted" : "Submit"}
         </button>
       </div>
-      <p aria-live="polite">{accepted ? "Finding accepted." : "Answers are checked securely by the server."}</p>
+      <p id="mission-flag-status" aria-live="polite">
+        {accepted
+          ? "Finding accepted."
+          : disabled
+            ? "Checking is temporarily unavailable."
+            : value.trim()
+              ? "Answers are checked securely by the server."
+              : "Enter a finding before submission."}
+      </p>
     </form>
   );
 }

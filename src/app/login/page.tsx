@@ -9,6 +9,7 @@ export default function LoginPage() {
   const [mode, setMode] = useState<"sign-in" | "sign-up">("sign-in");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -49,6 +50,7 @@ export default function LoginPage() {
 
   async function signInWithGoogle() {
     setMessage("");
+    setGoogleBusy(true);
     try {
       const supabase = createClient();
       const next = safeNextPath(
@@ -62,6 +64,8 @@ export default function LoginPage() {
       if (error) throw error;
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Google sign-in failed.");
+    } finally {
+      setGoogleBusy(false);
     }
   }
 
@@ -71,8 +75,8 @@ export default function LoginPage() {
       <section className="rounded-2xl border border-forge-line bg-forge-panel p-6 sm:p-8">
         <h1 className="text-2xl font-semibold">{mode === "sign-in" ? "Welcome back" : "Create your analyst account"}</h1>
         <p className="mt-2 text-sm text-forge-muted">Use email or Google to save your course and lab progress.</p>
-        <button type="button" onClick={signInWithGoogle} className="mt-6 min-h-11 w-full rounded-lg border border-forge-line px-4 text-sm font-medium hover:border-forge-mint/50">
-          Continue with Google
+        <button type="button" onClick={signInWithGoogle} disabled={googleBusy || busy} className="mt-6 min-h-11 w-full rounded-lg border border-forge-line px-4 text-sm font-medium hover:border-forge-mint/50 disabled:opacity-60">
+          {googleBusy ? "Opening Google…" : "Continue with Google"}
         </button>
         <div className="my-5 flex items-center gap-3 text-xs text-forge-muted"><span className="h-px flex-1 bg-forge-line" />OR EMAIL<span className="h-px flex-1 bg-forge-line" /></div>
         <form onSubmit={submit} className="space-y-4">
