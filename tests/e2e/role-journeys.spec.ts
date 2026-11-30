@@ -1,55 +1,9 @@
-import { expect, test, type Page, type Response } from "@playwright/test";
-
-type TestRole = "learner" | "facilitator" | "admin";
-type Credentials = { email: string; password: string };
-
-const credentials: Record<TestRole, Credentials> = {
-  learner: {
-    email: process.env.E2E_LEARNER_EMAIL ?? "",
-    password: process.env.E2E_LEARNER_PASSWORD ?? "",
-  },
-  facilitator: {
-    email: process.env.E2E_FACILITATOR_EMAIL ?? "",
-    password: process.env.E2E_FACILITATOR_PASSWORD ?? "",
-  },
-  admin: {
-    email: process.env.E2E_ADMIN_EMAIL ?? "",
-    password: process.env.E2E_ADMIN_PASSWORD ?? "",
-  },
-};
-
-async function signIn(page: Page, account: Credentials, waitForDashboard = true) {
-  await page.goto("/login");
-  await page.getByLabel("Email").fill(account.email);
-  const passwordInput = page.getByLabel("Password");
-  await passwordInput.fill(account.password);
-  const loginResponsePromise = page.waitForResponse(
-    (response) => new URL(response.url()).pathname.endsWith("/auth/v1/token"),
-    { timeout: 45_000 },
-  );
-  await page.getByRole("button", { name: "Sign in" }).click();
-  let loginResponse: Response;
-  try {
-    loginResponse = await loginResponsePromise;
-  } catch (error) {
-    if (!page.isClosed() && new URL(page.url()).pathname === "/login") await passwordInput.fill("");
-    throw error;
-  }
-  if (loginResponse.status() !== 200 && new URL(page.url()).pathname === "/login") {
-    await passwordInput.fill("");
-  }
-  expect(loginResponse.status()).toBe(200);
-  await expect(page).toHaveURL(/\/dashboard$/, { timeout: 30_000 });
-  if (waitForDashboard) {
-    await expect(page.getByRole("heading", { name: /welcome back/i })).toBeVisible({ timeout: 30_000 });
-  }
-}
+import { expect, test } from "@playwright/test";
+import { requireCredentials, signIn, type TestRole } from "./support";
 
 test("signed-out users are redirected from learner and staff routes", async ({ request, baseURL }) => {
-  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
-    test.skip(true, "Set local Supabase URL and anon key to test protected-route redirects.");
-    return;
-  }
+  expect(process.env.NEXT_PUBLIC_SUPABASE_URL, "Set NEXT_PUBLIC_SUPABASE_URL for E2E.").toBeTruthy();
+  expect(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY, "Set NEXT_PUBLIC_SUPABASE_ANON_KEY for E2E.").toBeTruthy();
   for (const route of ["/dashboard", "/facilitator", "/admin", "/paths/soc-foundations"]) {
     const response = await request.get(`${baseURL}${route}`, { maxRedirects: 0 });
     expect(
@@ -70,12 +24,7 @@ test("login controls have accessible names", async ({ page }) => {
 
 test("direct navigation to a locked lesson explains how to unlock it", async ({ page }) => {
   test.setTimeout(90_000);
-  const account = credentials.learner;
-  if (!account.email || !account.password) {
-    test.skip(true, "Set E2E_LEARNER_EMAIL and E2E_LEARNER_PASSWORD to run this journey.");
-    return;
-  }
-  await signIn(page, account, false);
+  await signIn(page, "learner");
   const response = await page.goto(
     "/paths/soc-analyst-intermediate/modules/network-investigations/lessons/flow-analysis-and-scope",
     { waitUntil: "domcontentloaded" },
@@ -86,15 +35,11 @@ test("direct navigation to a locked lesson explains how to unlock it", async ({ 
   await expect(page.getByRole("link", { name: "Review your path" })).toBeVisible();
 });
 
-for (const role of ["learner", "facilitator", "admin"] as const) {
+for (const role of ["learner", "facilitator", "admin"] as const satisfies readonly TestRole[]) {
   test(`${role} can access its intended portal and is denied the other staff portal`, async ({ page }) => {
     test.setTimeout(60_000);
-    const account = credentials[role];
-    if (!account.email || !account.password) {
-      test.skip(true, `Set E2E_${role.toUpperCase()}_EMAIL and PASSWORD to run this journey.`);
-      return;
-    }
-    await signIn(page, account);
+    requireCredentials(role);
+    await signIn(page, role);
 
     if (role === "learner") {
       await expect(page.locator(".portal-shell--learner")).toBeVisible();

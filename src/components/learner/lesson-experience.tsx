@@ -232,10 +232,16 @@ export function LessonCheckpoint({
               type="button"
               onClick={submit}
               disabled={isPending || Object.keys(answers).length !== questions.length}
+              aria-describedby="checkpoint-answer-requirements"
               className="min-h-10 rounded-lg border border-forge-mint/50 px-4 text-sm text-forge-mint hover:bg-forge-mint/10 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isPending ? "Grading…" : checkpointPassed ? "Retake checkpoint" : "Submit answers"}
             </button>
+            {Object.keys(answers).length !== questions.length && (
+              <p id="checkpoint-answer-requirements" className="text-xs text-forge-muted">
+                Answer every question to enable grading.
+              </p>
+            )}
             {score !== null && (
               <p role="status" className={checkpointPassed ? "text-sm text-forge-mint" : "text-sm text-amber-200"}>
                 {checkpointPassed ? "Passed" : "Not passed"} — {score}%. A score of 70% is required.
@@ -287,7 +293,7 @@ export function LessonCompletionControls() {
 
   return (
     <div className="space-y-3">
-      <ul className="space-y-1 text-xs text-forge-muted" aria-label="Completion requirements">
+      <ul id="lesson-completion-requirements" className="space-y-1 text-xs text-forge-muted" aria-label="Completion requirements">
         <li className="flex items-center gap-2">
           {timeReady ? <CheckCircle2 size={14} className="text-forge-mint" /> : <Circle size={14} />}
           Read for the required time
@@ -305,6 +311,7 @@ export function LessonCompletionControls() {
         type="button"
         onClick={complete}
         disabled={!ready || isPending}
+        aria-describedby="lesson-completion-requirements"
         className="min-h-11 rounded-lg bg-forge-mint px-4 font-medium text-forge-base hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
       >
         {isPending ? <LoaderCircle className="animate-spin" size={18} aria-label="Completing lesson" /> : "Complete lesson"}
